@@ -52,6 +52,8 @@ Send the key as a bearer token:
 Authorization: Bearer sk_stravo_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 ```
 
+Use the same Idempotency-Key when retrying one logical check. Replays do not consume another usage unit and return HTTP 409. If omitted, the server treats each request as a new check.
+
 The key must include this scope:
 
 ```text
@@ -64,6 +66,7 @@ signup:check
 POST /api/v1/check-signup
 Content-Type: application/json
 Authorization: Bearer YOUR_STRAVOTECH_API_KEY
+Idempotency-Key: <unique-key-for-this-logical-check>
 ```
 
 Request body:

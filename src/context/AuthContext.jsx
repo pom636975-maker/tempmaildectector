@@ -1,11 +1,17 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { authApi } from '../services/api';
 import { getInsForgeAccessToken, hadInitialOAuthCallback, initialOAuthError, insforgeBrowserClient } from '../services/insforgeClient';
+import { canRestoreSessionAfterLogout, LOCAL_LOGOUT_MARKER, logoutAndClearLocalSession } from '../services/authLogout.mjs';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(() => {
+    if (localStorage.getItem(LOCAL_LOGOUT_MARKER) === '1') {
+      localStorage.removeItem('stravo_access_token');
+      localStorage.removeItem('stravo_user');
+      return null;
+    }
     const token = localStorage.getItem('stravo_access_token');
     if (!token) {
       localStorage.removeItem('stravo_user');
@@ -16,6 +22,7 @@ export const AuthProvider = ({ children }) => {
   });
   const [loading, setLoading] = useState(true);
   const [authError, setAuthError] = useState('');
+  const [logoutStatus, setLogoutStatus] = useState(null);
 
   useEffect(() => {
     async function syncSession() {
@@ -25,12 +32,20 @@ export const AuthProvider = ({ children }) => {
         let token = localStorage.getItem('stravo_access_token');
         let completedOAuth = false;
 
+        if (!canRestoreSessionAfterLogout(localStorage.getItem(LOCAL_LOGOUT_MARKER), hadInitialOAuthCallback)) {
+          localStorage.removeItem('stravo_access_token');
+          localStorage.removeItem('stravo_user');
+          setUser(null);
+          return;
+        }
+
         if (!token || hadInitialOAuthCallback) {
           const { data, error } = await insforgeBrowserClient.auth.getCurrentUser();
           const oauthToken = getInsForgeAccessToken();
           if (hadInitialOAuthCallback && error) throw new Error(error.message);
           if (oauthToken && data?.user) {
             localStorage.setItem('stravo_access_token', oauthToken);
+            localStorage.removeItem(LOCAL_LOGOUT_MARKER);
             token = oauthToken;
             completedOAuth = hadInitialOAuthCallback;
           } else if (hadInitialOAuthCallback) {
@@ -44,11 +59,7 @@ export const AuthProvider = ({ children }) => {
         }
 
         const { user: currentUser } = await authApi.me();
-        console.log('[AuthContext DEBUG] /api/auth/me response:', { currentUser });
-        console.log('[AuthContext DEBUG] currentUser.is_admin:', currentUser?.is_admin);
         setUser(currentUser);
-        // debug: log current user/session info to help diagnose redirect issues
-        try { console.debug('AuthContext.syncSession setUser', { currentUser, token }); } catch (e) {}
         localStorage.setItem('stravo_user', JSON.stringify(currentUser));
         if (completedOAuth) sessionStorage.setItem('stravo_oauth_complete', '1');
       } catch (err) {
@@ -84,9 +95,10 @@ export const AuthProvider = ({ children }) => {
     if (!accessToken || !nextUser) throw new Error('Login did not return a valid session. Please try again.');
     localStorage.setItem('stravo_access_token', accessToken);
     localStorage.setItem('stravo_user', JSON.stringify(nextUser));
+    localStorage.removeItem(LOCAL_LOGOUT_MARKER);
+    setLogoutStatus(null);
     setAuthError('');
     setUser(nextUser);
-    try { console.debug('AuthContext.login setUser', { nextUser, accessToken }); } catch (e) {}
     return nextUser;
   }, []);
 
@@ -99,6 +111,8 @@ export const AuthProvider = ({ children }) => {
     if (accessToken && nextUser) {
       localStorage.setItem('stravo_access_token', accessToken);
       localStorage.setItem('stravo_user', JSON.stringify(nextUser));
+      localStorage.removeItem(LOCAL_LOGOUT_MARKER);
+      setLogoutStatus(null);
       setAuthError('');
       setUser(nextUser);
     }
@@ -120,10 +134,31 @@ export const AuthProvider = ({ children }) => {
   }, []);
 
   const logout = useCallback(async () => {
-    await authApi.logout().catch(() => {});
-    localStorage.removeItem('stravo_access_token');
-    localStorage.removeItem('stravo_user');
-    setUser(null);
+    setLogoutStatus({ remoteRevocation: 'pending', localCredentialsCleared: false });
+    const result = await logoutAndClearLocalSession({
+      revokeRemotely: () => authApi.logout(),
+      clearSdkSession: async () => {
+        try {
+          await insforgeBrowserClient.auth.signOut();
+        } finally {
+          const sdkHttp = insforgeBrowserClient.getHttpClient();
+          sdkHttp.setAuthToken(null);
+          sdkHttp.setRefreshToken(null);
+        }
+      },
+      clearAppSession: () => {
+        let cleared = true;
+        try { localStorage.setItem(LOCAL_LOGOUT_MARKER, '1'); } catch { cleared = false; }
+        for (const key of ['stravo_access_token', 'stravo_user']) {
+          try { localStorage.removeItem(key); } catch { cleared = false; }
+        }
+        setUser(null);
+        setAuthError('');
+        return cleared;
+      },
+    });
+    setLogoutStatus(result);
+    return result;
   }, []);
 
   const isDashboardEnabled = !!user && user.account_status === 'active' && user.email_verified !== false;
@@ -134,6 +169,7 @@ export const AuthProvider = ({ children }) => {
       user,
       loading,
       authError,
+      logoutStatus,
       login,
       signup,
       verifyEmail,
