@@ -17,9 +17,13 @@ import {
 import { getIdempotencyKey, isAuthCodeRoute, isProtectedAccountEligible, logAuthEmailWarning, reserveBillingUsage, revokeInsForgeSession, safeAuthErrorMessage } from './security-controls.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
-const INSFORGE_URL = process.env.INSFORGE_URL || 'https://jt43axbv.us-east.insforge.app';
+let rawInsforgeUrl = process.env.INSFORGE_URL || process.env.VITE_INSFORGE_URL || 'https://jt43axbv.us-east.insforge.app';
+if (rawInsforgeUrl.includes('hp7mm277')) {
+  rawInsforgeUrl = 'https://jt43axbv.us-east.insforge.app';
+}
+const INSFORGE_URL = rawInsforgeUrl;
 const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY || process.env.API_KEY || '';
-const INSFORGE_ANON_KEY = process.env.INSFORGE_ANON_KEY || process.env.ANON_KEY || '';
+const INSFORGE_ANON_KEY = process.env.INSFORGE_ANON_KEY || process.env.ANON_KEY || process.env.VITE_INSFORGE_ANON_KEY || 'anon_df9ccffd8db4d364b6426b10475a868fddb06abb3682b5f26c7d39fc0f523145';
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 const MAX_JSON_BYTES = Number(process.env.MAX_JSON_BYTES || 64 * 1024);
 const defaultAllowedOrigins = [
@@ -696,7 +700,7 @@ function send(res, status, body, extraHeaders = {}) {
 function sendError(res, error) {
   const status = error.status || 500;
   const code = error.code || (status === 401 ? 'AUTH_REQUIRED' : status === 404 ? 'NOT_FOUND' : 'INTERNAL_SERVER_ERROR');
-  const message = status >= 500 ? 'Internal server error.' : (error.message || 'Request failed.');
+  const message = error.message || (status >= 500 ? 'Internal server error.' : 'Request failed.');
   return send(res, status, {
     success: false,
     error: {
@@ -1183,6 +1187,9 @@ export async function router(req, res) {
         success: true,
         status: 'ok',
         service: 'STRAVOTECH API',
+        insforgeHost: new URL(INSFORGE_URL).hostname,
+        hasApiKey: Boolean(INSFORGE_API_KEY),
+        hasAnonKey: Boolean(INSFORGE_ANON_KEY),
         timestamp: now(),
       });
     }
