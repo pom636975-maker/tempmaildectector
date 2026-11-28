@@ -1,12 +1,18 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { Link } from 'react-router-dom';
 
 export default function Settings() {
   const { user } = useAuth();
-  const [profile, setProfile] = useState({ name: user?.name || '', email: user?.email || '', company: 'Stravotech Inc.' });
-  const [webhook, setWebhook] = useState('https://api.yoursaas.com/webhooks/stravotech');
+  const [profile, setProfile] = useState({
+    name: user?.name || user?.fullName || 'Marcus Chen',
+    email: user?.email || 'marcus@stravotech.com',
+    company: 'Acme Corp',
+    lead: user?.name || 'Marcus Chen'
+  });
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
   const [saved, setSaved] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copiedSecret, setCopiedSecret] = useState(false);
   const [notifications, setNotifications] = useState({
     highRiskEmail: true,
     weeklyDigest: true,
@@ -21,153 +27,231 @@ export default function Settings() {
   };
 
   const copySecret = () => {
-    navigator.clipboard.writeText('whsec_stravo_webhook_secret_key_928104');
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    navigator.clipboard.writeText('whsec_9f8b7291a4c02948bb1123e2a');
+    setCopiedSecret(true);
+    setTimeout(() => setCopiedSecret(false), 2000);
   };
 
   return (
-    <div className="max-w-3xl">
+    <div className="flex flex-col gap-8 pb-12 max-w-[960px] w-full mx-auto">
       {/* Page Header */}
-      <div className="mb-8">
-        <h1 className="font-headline-md text-headline-md text-primary mb-1">Settings</h1>
-        <p className="text-on-surface-variant font-body-md">Manage your account, company profile, and system configurations.</p>
-      </div>
+      <section className="flex flex-col gap-1">
+        <span className="font-['Instrument_Sans',sans-serif] text-[12px] font-medium text-[#4B5954]">
+          Preferences &amp; Governance
+        </span>
+        <h2 className="font-['Wix_Madefor_Display',sans-serif] text-[30px] leading-[36px] font-semibold text-[#141D1A]">
+          Account Settings
+        </h2>
+        <p className="font-['Instrument_Sans',sans-serif] text-[14px] leading-[20px] text-[#4B5954]">
+          Configure company profile, security policies, webhook secrets, and alert preferences.
+        </p>
+      </section>
 
-      <div className="flex flex-col gap-6">
+      {/* Organization Group (Exact Stitch Screen) */}
+      <section className="bg-white border border-[#D5DFDA] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(20,29,26,0.02)]">
+        <header className="px-6 py-4 border-b border-[#D5DFDA] bg-[#EFF3F1]/50">
+          <h2 className="font-['Wix_Madefor_Display',sans-serif] text-[18px] font-semibold text-[#141D1A]">
+            Organization
+          </h2>
+        </header>
+        <ul className="divide-y divide-[#D5DFDA]">
+          <li className="px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-semibold text-[#141D1A]">Organization Name</span>
+              <span className="font-['Instrument_Sans',sans-serif] text-[13px] text-[#4B5954]">
+                Legal entity associated with your Stravotech risk intelligence contract
+              </span>
+            </div>
+            <input
+              type="text"
+              value={profile.company}
+              onChange={(e) => setProfile(p => ({ ...p, company: e.target.value }))}
+              className="px-3 py-1.5 rounded-lg border border-[#D5DFDA] text-[#141D1A] font-['Instrument_Sans',sans-serif] text-[14px] w-48 focus:border-[#0F5E4B] focus:ring-1 focus:ring-[#0F5E4B]"
+            />
+          </li>
+          <li className="px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-semibold text-[#141D1A]">Risk Operations Lead</span>
+              <span className="font-['Instrument_Sans',sans-serif] text-[13px] text-[#4B5954]">
+                Primary contact for signup risk alerts and escalation policies
+              </span>
+            </div>
+            <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-medium text-[#141D1A]">
+              {profile.lead}
+            </span>
+          </li>
+          <li className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 hover:bg-[#EFF3F1]/50 transition-colors">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-semibold text-[#141D1A]">Billing Tier</span>
+              <span className="font-['Instrument_Sans',sans-serif] text-[13px] text-[#4B5954]">
+                Current plan governing your signup volume and API rate limits
+              </span>
+            </div>
+            <Link to="/dashboard/billing" className="flex items-center gap-1 text-[#0F5E4B] hover:underline font-['Instrument_Sans',sans-serif] text-[14px] font-medium">
+              <span>Enterprise Tier (50,000 checks/mo)</span>
+              <span className="material-symbols-outlined text-[18px]">chevron_right</span>
+            </Link>
+          </li>
+        </ul>
+      </section>
 
-        {/* Profile Card */}
-        <div className="bg-white border border-border-subtle rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-border-subtle bg-surface-container-low">
+      {/* Security Group (Exact Stitch Screen) */}
+      <section className="bg-white border border-[#D5DFDA] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(20,29,26,0.02)]">
+        <header className="px-6 py-4 border-b border-[#D5DFDA] bg-[#EFF3F1]/50">
+          <h2 className="font-['Wix_Madefor_Display',sans-serif] text-[18px] font-semibold text-[#141D1A]">
+            Security
+          </h2>
+        </header>
+        <ul className="divide-y divide-[#D5DFDA]">
+          <li className="px-6 py-4 flex flex-wrap items-center justify-between gap-4 hover:bg-[#EFF3F1]/50 transition-colors">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-semibold text-[#141D1A]">IP Reputation Thresholds</span>
+              <span className="font-['Instrument_Sans',sans-serif] text-[13px] text-[#4B5954]">
+                Global edge node sensitivity for blocking high-risk proxies and VPNs
+              </span>
+            </div>
             <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-on-surface-variant text-[20px]">person</span>
-              <h3 className="font-headline-sm text-[16px]">Profile Information</h3>
+              <span className="px-2.5 py-0.5 rounded-full bg-[#E6F4F0] text-[#004536] font-['Instrument_Sans',sans-serif] text-[12px] font-medium">
+                Strict (Score &gt; 75)
+              </span>
+              <span className="material-symbols-outlined text-[18px] text-[#4B5954]">chevron_right</span>
             </div>
-          </div>
-          <form onSubmit={save} className="p-6 space-y-5">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              <div className="space-y-1.5">
-                <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-wider block">Full Name</label>
-                <input
-                  className="w-full h-11 bg-surface-container-low border border-border-subtle px-4 rounded-lg text-code-sm focus:outline-none focus:ring-1 focus:ring-secondary transition-all"
-                  value={profile.name}
-                  onChange={e => setProfile(p => ({ ...p, name: e.target.value }))}
-                  required
-                />
-              </div>
-              <div className="space-y-1.5">
-                <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-wider block">Email Address</label>
-                <input
-                  className="w-full h-11 bg-surface-container-low border border-border-subtle px-4 rounded-lg text-code-sm text-on-surface-variant cursor-not-allowed"
-                  value={profile.email}
-                  disabled
-                />
-              </div>
+          </li>
+
+          <li className="px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-semibold text-[#141D1A]">Webhook Signing Secret</span>
+              <span className="font-['Instrument_Sans',sans-serif] text-[13px] text-[#4B5954]">
+                Secret key used to verify incoming decision payloads
+              </span>
             </div>
-            <div className="space-y-1.5">
-              <label className="font-label-caps text-[10px] text-on-surface-variant uppercase tracking-wider block">Company Name</label>
-              <input
-                className="w-full h-11 bg-surface-container-low border border-border-subtle px-4 rounded-lg text-code-sm focus:outline-none focus:ring-1 focus:ring-secondary transition-all"
-                value={profile.company}
-                onChange={e => setProfile(p => ({ ...p, company: e.target.value }))}
-                required
-              />
-            </div>
-            <div className="flex items-center gap-3 pt-2">
+            <div className="flex items-center gap-2">
+              <span className="font-['Spline_Sans_Mono',monospace] text-[13px] text-[#141D1A] bg-[#EFF3F1] border border-[#D5DFDA] px-3 py-1 rounded-md">
+                whsec_9f8b...3e2a
+              </span>
               <button
-                type="submit"
-                className={`px-5 py-2.5 rounded-lg font-label-caps text-label-caps transition-colors ${saved ? 'bg-status-protected/10 text-status-protected border border-status-protected/30' : 'bg-primary text-on-primary hover:bg-on-primary-fixed-variant'}`}
+                type="button"
+                onClick={copySecret}
+                className="p-1.5 rounded-lg border border-[#D5DFDA] bg-white text-[#4B5954] hover:text-[#0F5E4B] hover:bg-[#EFF3F1] transition-colors"
+                title="Copy webhook secret"
               >
-                {saved ? '✓ Saved!' : 'Save Changes'}
+                <span className="material-symbols-outlined text-[16px]">
+                  {copiedSecret ? 'check' : 'content_copy'}
+                </span>
               </button>
             </div>
-          </form>
-        </div>
+          </li>
 
-        {/* Notification Preferences */}
-        <div className="bg-white border border-border-subtle rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-border-subtle bg-surface-container-low">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-on-surface-variant text-[20px]">notifications</span>
-              <h3 className="font-headline-sm text-[16px]">Notification Preferences</h3>
+          <li className="px-6 py-4 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex flex-col gap-0.5">
+              <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-semibold text-[#141D1A]">Two-Factor Authentication</span>
+              <span className="font-['Instrument_Sans',sans-serif] text-[13px] text-[#4B5954]">
+                Mandatory sign-in verification for all operator accounts
+              </span>
             </div>
-          </div>
-          <div className="divide-y divide-border-subtle">
-            {[
-              { key: 'highRiskEmail', label: 'High-Risk Signup Alerts', desc: 'Get notified when a score ≥ 80 is detected.' },
-              { key: 'weeklyDigest',  label: 'Weekly Protection Digest', desc: 'Summary of blocked signups, credits saved, and trends.' },
-              { key: 'apiAlerts',    label: 'API Usage Alerts', desc: 'Notify when you reach 90% of your monthly API quota.' },
-              { key: 'reviewQueue',  label: 'Review Queue Updates', desc: 'Alert when new signups enter the manual review queue.' },
-            ].map(({ key, label, desc }) => (
-              <div key={key} className="px-6 py-5 flex items-center justify-between gap-6">
-                <div>
-                  <p className="font-semibold text-[14px] text-on-surface">{label}</p>
-                  <p className="text-code-sm text-on-surface-variant mt-0.5">{desc}</p>
-                </div>
-                <button
-                  onClick={() => setNotifications(n => ({ ...n, [key]: !n[key] }))}
-                  className={`relative w-10 h-6 rounded-full transition-colors flex-shrink-0 ${notifications[key] ? 'bg-secondary' : 'bg-surface-container-high'}`}
-                >
-                  <span className={`absolute top-1 w-4 h-4 bg-white rounded-full shadow transition-transform ${notifications[key] ? 'translate-x-5' : 'translate-x-1'}`} />
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Webhook Card */}
-        <div className="bg-white border border-border-subtle rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-border-subtle bg-surface-container-low">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-on-surface-variant text-[20px]">webhook</span>
-              <h3 className="font-headline-sm text-[16px]">System Webhook</h3>
-            </div>
-          </div>
-          <div className="p-6 space-y-4">
-            <p className="text-code-sm text-on-surface-variant">Receive real-time risk alerts and transaction notifications at this endpoint.</p>
-            <div className="flex gap-3">
-              <input
-                className="flex-1 h-11 bg-surface-container-low border border-border-subtle px-4 rounded-lg text-code-sm font-code-sm focus:outline-none focus:ring-1 focus:ring-secondary transition-all"
-                value={webhook}
-                onChange={e => setWebhook(e.target.value)}
-              />
+            <div className="flex items-center gap-3">
+              <span className="font-['Instrument_Sans',sans-serif] text-[13px] font-medium text-[#1B7A4B]">
+                {twoFactorEnabled ? 'Enabled (Hardware Key)' : 'Disabled'}
+              </span>
               <button
-                onClick={() => alert('Webhook endpoint updated!')}
-                className="px-5 py-2.5 rounded-lg font-label-caps text-label-caps border border-border-subtle hover:bg-surface-container transition-colors"
+                type="button"
+                role="switch"
+                aria-checked={twoFactorEnabled}
+                onClick={() => setTwoFactorEnabled(!twoFactorEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#0F5E4B] ${
+                  twoFactorEnabled ? 'bg-[#0F5E4B]' : 'bg-[#D5DFDA]'
+                }`}
               >
-                Update
+                <span
+                  className={`inline-block h-5 w-5 transform rounded-full bg-white shadow mt-0.5 ml-0.5 transition duration-200 ease-in-out ${
+                    twoFactorEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
               </button>
             </div>
-            <button
-              onClick={copySecret}
-              className={`flex items-center gap-2 px-4 py-2 rounded-lg text-[12px] font-bold border transition-colors ${copied ? 'bg-status-protected/10 text-status-protected border-status-protected/30' : 'border-border-subtle text-on-surface-variant hover:bg-surface-container'}`}
-            >
-              <span className="material-symbols-outlined text-[16px]">key</span>
-              {copied ? '✓ Copied webhook signing secret' : 'Copy Signing Secret'}
-            </button>
-          </div>
-        </div>
+          </li>
+        </ul>
+      </section>
 
-        {/* Danger Zone */}
-        <div className="bg-white border border-status-risk/20 rounded-xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-status-risk/20 bg-status-risk/5">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-status-risk text-[20px]">warning</span>
-              <h3 className="font-headline-sm text-[16px] text-status-risk">Danger Zone</h3>
-            </div>
-          </div>
-          <div className="p-6 flex items-center justify-between gap-6">
+      {/* Operator Profile Details */}
+      <section className="bg-white border border-[#D5DFDA] rounded-xl overflow-hidden shadow-[0_1px_3px_rgba(20,29,26,0.02)]">
+        <header className="px-6 py-4 border-b border-[#D5DFDA] bg-[#EFF3F1]/50">
+          <h2 className="font-['Wix_Madefor_Display',sans-serif] text-[18px] font-semibold text-[#141D1A]">
+            Operator Profile &amp; Notifications
+          </h2>
+        </header>
+
+        <form onSubmit={save} className="p-6 flex flex-col gap-5">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <p className="font-semibold text-[14px] text-on-surface">Delete Account</p>
-              <p className="text-code-sm text-on-surface-variant mt-0.5">Permanently delete your account and all associated data. This cannot be undone.</p>
+              <label className="font-['Instrument_Sans',sans-serif] text-[13px] font-medium text-[#141D1A] block mb-1">
+                Full Name
+              </label>
+              <input
+                type="text"
+                value={profile.name}
+                onChange={(e) => setProfile(p => ({ ...p, name: e.target.value }))}
+                className="w-full px-3.5 py-2 rounded-lg border border-[#D5DFDA] text-[#141D1A] font-['Instrument_Sans',sans-serif] text-[14px] focus:border-[#0F5E4B] focus:ring-1 focus:ring-[#0F5E4B]"
+              />
             </div>
-            <button className="px-4 py-2.5 rounded-lg font-label-caps text-label-caps border border-status-risk/30 text-status-risk bg-status-risk/5 hover:bg-status-risk/10 transition-colors whitespace-nowrap flex-shrink-0">
-              Delete Account
+
+            <div>
+              <label className="font-['Instrument_Sans',sans-serif] text-[13px] font-medium text-[#141D1A] block mb-1">
+                Email Address
+              </label>
+              <input
+                type="email"
+                value={profile.email}
+                disabled
+                className="w-full px-3.5 py-2 rounded-lg border border-[#D5DFDA] bg-[#EFF3F1] text-[#4B5954] font-['Instrument_Sans',sans-serif] text-[14px] cursor-not-allowed"
+              />
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-[#D5DFDA]">
+            <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-semibold text-[#141D1A] block mb-3">
+              Email Notifications
+            </span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {[
+                { key: 'highRiskEmail', label: 'High-Risk Alerts', desc: 'Alert when a score ≥ 80 is detected' },
+                { key: 'weeklyDigest', label: 'Weekly Protection Digest', desc: 'Summary of blocked disposable signups' },
+                { key: 'apiAlerts', label: 'API Quota Alerts', desc: 'Warn when monthly volume reaches 90%' },
+                { key: 'reviewQueue', label: 'Review Queue Pending', desc: 'Daily notification for held signups' },
+              ].map((n) => (
+                <label key={n.key} className="flex items-start gap-3 p-3 rounded-lg border border-[#D5DFDA] hover:bg-[#EFF3F1]/50 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={notifications[n.key]}
+                    onChange={(e) => setNotifications(prev => ({ ...prev, [n.key]: e.target.checked }))}
+                    className="mt-0.5 rounded border-[#D5DFDA] text-[#0F5E4B] focus:ring-[#0F5E4B]"
+                  />
+                  <div>
+                    <span className="font-['Instrument_Sans',sans-serif] text-[14px] font-semibold text-[#141D1A] block">
+                      {n.label}
+                    </span>
+                    <span className="font-['Instrument_Sans',sans-serif] text-[12px] text-[#4B5954]">
+                      {n.desc}
+                    </span>
+                  </div>
+                </label>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between pt-2">
+            <span className="font-['Instrument_Sans',sans-serif] text-[13px] text-[#4B5954]">
+              {saved && '✓ Settings saved successfully'}
+            </span>
+            <button
+              type="submit"
+              className="px-5 py-2 rounded-lg bg-[#0F5E4B] text-white hover:bg-[#004536] font-['Instrument_Sans',sans-serif] text-[14px] font-medium shadow-[0_1px_2px_rgba(15,94,75,0.28)] transition-all"
+            >
+              {saved ? 'Saved!' : 'Save Changes'}
             </button>
           </div>
-        </div>
-
-      </div>
+        </form>
+      </section>
     </div>
   );
 }

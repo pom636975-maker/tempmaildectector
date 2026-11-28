@@ -1,797 +1,976 @@
-import { Link, useNavigate } from 'react-router-dom';
-import { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
+import { useState, useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { joinEarlyAccess } from '../services/api';
+import {
+  Shield,
+  Check,
+  Copy,
+  ChevronDown,
+  Menu,
+  X,
+  Search,
+  ArrowRight,
+  Code,
+} from 'lucide-react';
+
+const SCENARIOS = {
+  review: {
+    id: 'review',
+    tabLabel: 'ops@tempmail.net',
+    identity: 'ops@tempmail.net · 54.210.88.19',
+    signupId: 'usr_9982410a_reg',
+    score: 84,
+    riskLabel: '84 / 100 · Elevated Risk',
+    offset: 40.2,
+    ringColor: '#9A5B00',
+    pillBg: 'bg-[#FDF4E3]',
+    pillText: 'text-[#6E4100]',
+    dotBg: 'bg-[#9A5B00]',
+    decisionText: 'Review',
+    email: 'Disposable domain',
+    emailW: '88%',
+    emailColor: 'text-[#BA1A1A]',
+    emailBarColor: 'bg-[#BA1A1A]',
+    ip: 'Datacenter IP (AWS)',
+    ipW: '76%',
+    ipColor: 'text-[#6E4100]',
+    ipBarColor: 'bg-[#9A5B00]',
+    domain: 'Age 4d · Missing MX',
+    domainW: '82%',
+    domainColor: 'text-[#141D1A]',
+    domainBarColor: 'bg-[#6E3B6E]',
+    json: `{
+  "signup_id": "usr_9982410a_reg",
+  "decision": "review",
+  "risk_score": 84,
+  "email_assessment": "Disposable domain detected (tempmail.net)",
+  "ip_reputation": "Datacenter IP range (AWS us-east-1)",
+  "domain_analysis": "Registered 4 days ago, MX records missing"
+}`,
+  },
+  block: {
+    id: 'block',
+    tabLabel: 'alex.k@protonmail.ch',
+    identity: 'alex.k@protonmail.ch · 185.220.101.4',
+    signupId: 'sig_99a81b2e',
+    score: 94,
+    riskLabel: '94 / 100 · High Risk',
+    offset: 15.1,
+    ringColor: '#BA1A1A',
+    pillBg: 'bg-[#FCECEB]',
+    pillText: 'text-[#BA1A1A]',
+    dotBg: 'bg-[#BA1A1A]',
+    decisionText: 'Block',
+    email: 'Known burner provider',
+    emailW: '95%',
+    emailColor: 'text-[#BA1A1A]',
+    emailBarColor: 'bg-[#BA1A1A]',
+    ip: 'Tor Exit Node (185.220.101.4)',
+    ipW: '92%',
+    ipColor: 'text-[#BA1A1A]',
+    ipBarColor: 'bg-[#BA1A1A]',
+    domain: 'High-risk relay',
+    domainW: '90%',
+    domainColor: 'text-[#BA1A1A]',
+    domainBarColor: 'bg-[#BA1A1A]',
+    json: `{
+  "signup_id": "sig_99a81b2e",
+  "decision": "block",
+  "risk_score": 94,
+  "email_assessment": "Disposable email detected",
+  "ip_reputation": "Tor exit node match",
+  "domain_analysis": "High-risk relay domain"
+}`,
+  },
+  allow: {
+    id: 'allow',
+    tabLabel: 'marcus.t@acme-logistics.com',
+    identity: 'marcus.t@acme-logistics.com · 198.51.100.14',
+    signupId: 'sig_77e63d4f',
+    score: 12,
+    riskLabel: '12 / 100 · Low Risk',
+    offset: 221.1,
+    ringColor: '#1B7A4B',
+    pillBg: 'bg-[#E7F6EE]',
+    pillText: 'text-[#1B7A4B]',
+    dotBg: 'bg-[#1B7A4B]',
+    decisionText: 'Allow',
+    email: 'Corporate domain verified',
+    emailW: '12%',
+    emailColor: 'text-[#1B7A4B]',
+    emailBarColor: 'bg-[#1B7A4B]',
+    ip: 'Clean residential ISP',
+    ipW: '8%',
+    ipColor: 'text-[#1B7A4B]',
+    ipBarColor: 'bg-[#1B7A4B]',
+    domain: 'Established · Valid MX',
+    domainW: '10%',
+    domainColor: 'text-[#1B7A4B]',
+    domainBarColor: 'bg-[#1B7A4B]',
+    json: `{
+  "signup_id": "sig_77e63d4f",
+  "decision": "allow",
+  "risk_score": 12,
+  "email_assessment": "Corporate domain verified",
+  "ip_reputation": "Clean ISP reputation",
+  "domain_analysis": "Established domain with valid MX"
+}`,
+  },
+};
+
+const CODE_TABS = {
+  curl: `curl -X POST https://api.stravotech.com/v1/signups/check \\
+  -H "Authorization: Bearer stv_live_..." \\
+  -H "Content-Type: application/json" \\
+  -d '{
+    "email": "marcus.t@acme-logistics.com",
+    "ip_address": "198.51.100.14",
+    "signup_id": "sig_77e63d4f"
+  }'`,
+  typescript: `// Next.js Edge / Cloudflare Workers
+import { Stravotech } from '@stravotech/edge';
+
+const client = new Stravotech({ apiKey: process.env.STRAVOTECH_KEY });
+
+export async function middleware(request: Request) {
+  const { email, ip } = await request.clone().json();
+  const res = await client.verifySignup({ email, ip });
+
+  if (res.decision === 'block') {
+    return Response.json({ error: 'Signup blocked: disposable address' }, { status: 403 });
+  }
+}`,
+  python: `# FastAPI / Python
+import httpx
+from fastapi import FastAPI, HTTPException, Request
+
+app = FastAPI()
+
+@app.post("/v1/register")
+async def register_user(request: Request):
+    data = await request.json()
+    async with httpx.AsyncClient() as client:
+        r = await client.post(
+            "https://api.stravotech.com/v1/signups/check",
+            headers={"Authorization": "Bearer stv_live_..."},
+            json={"email": data["email"], "ip_address": request.client.host}
+        )
+        verdict = r.json()
+    if verdict.get("decision") == "block":
+        raise HTTPException(status_code=403, detail="Signup rejected")`,
+};
 
 export default function LandingPage() {
-  const navigate = useNavigate();
-  const { isAuthenticated } = useAuth();
-  
-  // Animation states for counters and indicators
-  const [counters, setCounters] = useState({
-    blocked: 0,
-    credits: 0,
-    contacts: 0,
-    spend: 0,
-    score: 0,
-    liveScore: 89
-  });
-  
-  const [progressActive, setProgressActive] = useState(false);
-  const [earlyAccessEmail, setEarlyAccessEmail] = useState('');
-  const [earlyAccessStatus, setEarlyAccessStatus] = useState('');
-  const [earlyAccessLoading, setEarlyAccessLoading] = useState(false);
+  const { user } = useAuth();
 
-  // Trigger scroll reveals and counters animation
-  useEffect(() => {
-    // Scroll reveal observer
-    const reveals = document.querySelectorAll('.reveal');
-    const revealObserver = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('active');
-          revealObserver.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1 });
+  // Selected scenario
+  const [activeScenarioKey, setActiveScenarioKey] = useState('review');
+  const [customEmail, setCustomEmail] = useState('');
+  const [activeCodeLang, setActiveCodeLang] = useState('curl');
+  const [copiedCode, setCopiedCode] = useState(false);
 
-    reveals.forEach(reveal => revealObserver.observe(reveal));
+  // Early Access / Waitlist Form
+  const [waitlistEmail, setWaitlistEmail] = useState('');
+  const [waitlistStatus, setWaitlistStatus] = useState(null);
+  const [waitlistMsg, setWaitlistMsg] = useState('');
 
-    // Staggered row observer
-    const tableRows = document.querySelectorAll('.stagger-row');
-    const tableObserver = new IntersectionObserver((entries) => {
-      entries.forEach(entry => {
-        if (entry.isIntersecting) {
-          entry.target.classList.add('active');
-          tableObserver.unobserve(entry.target);
-        }
-      });
-    }, { threshold: 0.1 });
+  // Mobile menu toggle
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-    tableRows.forEach(row => tableObserver.observe(row));
+  // FAQ Accordion State
+  const [openFaq, setOpenFaq] = useState(0);
 
-    // Stats counter animation observer
-    const statsSection = document.getElementById('dashboard-stats');
-    let statsObserver;
-    if (statsSection) {
-      statsObserver = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            setProgressActive(true);
-            
-            const duration = 2000;
-            const steps = duration / 16;
-            let step = 0;
-            
-            const interval = setInterval(() => {
-              step++;
-              setCounters(prev => ({
-                ...prev,
-                blocked: Math.min(289, Math.ceil((289 / steps) * step)),
-                credits: Math.min(742, Math.ceil((742 / steps) * step)),
-                contacts: Math.min(312, Math.ceil((312 / steps) * step)),
-                spend: Math.min(186, Math.ceil((186 / steps) * step)),
-                score: Math.min(82, Math.ceil((82 / steps) * step))
-              }));
-              
-              if (step >= steps) {
-                clearInterval(interval);
-              }
-            }, 16);
-            
-            statsObserver.unobserve(entry.target);
-          }
-        });
-      }, { threshold: 0.2 });
-      
-      statsObserver.observe(statsSection);
+  // Current scenario calculation
+  const activeScenario = useMemo(() => {
+    if (!customEmail) return SCENARIOS[activeScenarioKey];
+
+    const lower = customEmail.toLowerCase().trim();
+    if (
+      lower.includes('temp') ||
+      lower.includes('mail') ||
+      lower.includes('dispostable') ||
+      lower.includes('guerrilla') ||
+      lower.includes('10minute') ||
+      lower.includes('shark') ||
+      lower.includes('throwaway')
+    ) {
+      return {
+        id: 'custom-blocked',
+        tabLabel: customEmail,
+        identity: `${customEmail} · 185.220.101.4`,
+        signupId: 'usr_custom_reg',
+        score: 96,
+        riskLabel: '96 / 100 · High Risk',
+        offset: 10.0,
+        ringColor: '#BA1A1A',
+        pillBg: 'bg-[#FCECEB]',
+        pillText: 'text-[#BA1A1A]',
+        dotBg: 'bg-[#BA1A1A]',
+        decisionText: 'Block',
+        email: 'Disposable domain',
+        emailW: '98%',
+        emailColor: 'text-[#BA1A1A]',
+        emailBarColor: 'bg-[#BA1A1A]',
+        ip: 'High churn datacenter',
+        ipW: '90%',
+        ipColor: 'text-[#BA1A1A]',
+        ipBarColor: 'bg-[#BA1A1A]',
+        domain: 'Burner relay domain',
+        domainW: '94%',
+        domainColor: 'text-[#BA1A1A]',
+        domainBarColor: 'bg-[#BA1A1A]',
+        json: `{\n  "signup_id": "usr_custom_reg",\n  "decision": "block",\n  "risk_score": 96,\n  "email_assessment": "Disposable domain detected (${customEmail})",\n  "ip_reputation": "High churn datacenter IP",\n  "domain_analysis": "Active disposable mailbox provider"\n}`,
+      };
     }
 
-    // Live score fluctuation
-    const liveTimer = setInterval(() => {
-      setCounters(prev => {
-        const variance = Math.floor(Math.random() * 5) - 2;
-        return {
-          ...prev,
-          liveScore: Math.min(100, Math.max(80, prev.liveScore + variance))
-        };
-      });
-    }, 4000);
+    if (lower.includes('+')) {
+      return {
+        id: 'custom-alias',
+        tabLabel: customEmail,
+        identity: `${customEmail} · 54.210.88.19`,
+        signupId: 'usr_custom_reg',
+        score: 65,
+        riskLabel: '65 / 100 · Elevated Risk',
+        offset: 87.9,
+        ringColor: '#9A5B00',
+        pillBg: 'bg-[#FDF4E3]',
+        pillText: 'text-[#6E4100]',
+        dotBg: 'bg-[#9A5B00]',
+        decisionText: 'Review',
+        email: 'Sub-addressing (+alias)',
+        emailW: '68%',
+        emailColor: 'text-[#6E4100]',
+        emailBarColor: 'bg-[#9A5B00]',
+        ip: 'Datacenter / Cloud Proxy',
+        ipW: '60%',
+        ipColor: 'text-[#6E4100]',
+        ipBarColor: 'bg-[#9A5B00]',
+        domain: 'Valid MX · Loop Detected',
+        domainW: '65%',
+        domainColor: 'text-[#6E3B6E]',
+        domainBarColor: 'bg-[#6E3B6E]',
+        json: `{\n  "signup_id": "usr_custom_reg",\n  "decision": "review",\n  "risk_score": 65,\n  "email_assessment": "Plus-addressing detected (canonical mapping needed)",\n  "ip_reputation": "Cloud proxy range",\n  "domain_analysis": "Established domain"\n}`,
+      };
+    }
 
-    return () => {
-      revealObserver.disconnect();
-      tableObserver.disconnect();
-      if (statsObserver) statsObserver.disconnect();
-      clearInterval(liveTimer);
+    return {
+      id: 'custom-clean',
+      tabLabel: customEmail,
+      identity: `${customEmail} · 198.51.100.14`,
+      signupId: 'usr_custom_reg',
+      score: 8,
+      riskLabel: '8 / 100 · Low Risk',
+      offset: 231.1,
+      ringColor: '#1B7A4B',
+      pillBg: 'bg-[#E7F6EE]',
+      pillText: 'text-[#1B7A4B]',
+      dotBg: 'bg-[#1B7A4B]',
+      decisionText: 'Allow',
+      email: 'Clean mailbox verified',
+      emailW: '8%',
+      emailColor: 'text-[#1B7A4B]',
+      emailBarColor: 'bg-[#1B7A4B]',
+      ip: 'Clean residential ISP',
+      ipW: '5%',
+      ipColor: 'text-[#1B7A4B]',
+      ipBarColor: 'bg-[#1B7A4B]',
+      domain: 'Established · Valid SPF/DKIM',
+      domainW: '6%',
+      domainColor: 'text-[#1B7A4B]',
+      domainBarColor: 'bg-[#1B7A4B]',
+      json: `{\n  "signup_id": "usr_custom_reg",\n  "decision": "allow",\n  "risk_score": 8,\n  "email_assessment": "Verified mailbox",\n  "ip_reputation": "Clean residential ISP",\n  "domain_analysis": "Established domain with valid MX"\n}`,
     };
-  }, []);
+  }, [customEmail, activeScenarioKey]);
 
-  const handleCtaClick = () => {
-    if (isAuthenticated) {
-      navigate('/dashboard');
-    } else {
-      document.getElementById('early-access')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
+  const handleCopyCode = () => {
+    navigator.clipboard.writeText(CODE_TABS[activeCodeLang]);
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2000);
   };
 
-  const handleEarlyAccess = async (event) => {
-    event.preventDefault();
-    setEarlyAccessLoading(true);
-    setEarlyAccessStatus('');
+  const handleWaitlistSubmit = async (e) => {
+    e.preventDefault();
+    if (!waitlistEmail || !waitlistEmail.includes('@')) {
+      setWaitlistStatus('error');
+      setWaitlistMsg('Please enter a valid work email.');
+      return;
+    }
+    setWaitlistStatus('loading');
+    setWaitlistMsg('');
     try {
-      const result = await joinEarlyAccess(earlyAccessEmail);
-      setEarlyAccessStatus(result.message);
-      setEarlyAccessEmail('');
-    } catch (error) {
-      setEarlyAccessStatus(error.message);
-    } finally {
-      setEarlyAccessLoading(false);
+      const res = await joinEarlyAccess(waitlistEmail.trim());
+      setWaitlistStatus('success');
+      setWaitlistMsg(res?.message || 'Access granted! Your API trial credentials have been sent.');
+      setWaitlistEmail('');
+    } catch (err) {
+      setWaitlistStatus('error');
+      setWaitlistMsg(err?.message || 'Failed to submit. Please try again.');
     }
   };
+
+  const faqs = [
+    {
+      q: 'How does Stravotech detect disposable emails before account creation?',
+      a: 'We evaluate every incoming signup against a real-time Bloom filter of 480,000+ burner domains, catch-all forwarders, and DNS records. The check finishes in sub-14ms without adding latency to your registration flow.',
+    },
+    {
+      q: 'Can it strip Gmail and Outlook +alias trial loopers?',
+      a: 'Yes. Stravotech automatically canonicalizes addresses by stripping provider tags (e.g. user+1@gmail.com becomes user@gmail.com) and normalizing Unicode periods so abusive users cannot repeatedly claim trial credits.',
+    },
+    {
+      q: 'How does it integrate with our existing backend or auth provider?',
+      a: 'Call our POST /v1/signups/check endpoint from your backend signup controller, Next.js Edge Middleware, or auth webhook (Clerk, Supabase, Auth0). We return an instant Allow, Review, or Block verdict.',
+    },
+    {
+      q: 'Does Stravotech require client-side CAPTCHAs or scripts?',
+      a: 'No. Stravotech runs entirely server-to-server or at the edge. Legitimate users experience zero puzzles, image clicking, or UI friction.',
+    },
+  ];
 
   return (
-    <div className="bg-background text-[#0f172a] font-body-md text-body-md antialiased selection:bg-secondary-fixed selection:text-on-secondary-fixed min-h-screen">
-      
-      {/* Styles local to the landing page */}
-      <style dangerouslySetInnerHTML={{__html: `
-        .material-symbols-outlined {
-          font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-        }
-        .icon-fill {
-          font-variation-settings: 'FILL' 1;
-        }
-        .bg-pattern {
-          background-image: radial-gradient(circle at 2px 2px, rgba(15, 23, 42, 0.05) 1px, transparent 0);
-          background-size: 24px 24px;
-        }
-        .shadow-ambient {
-          box-shadow: 0px 4px 20px rgba(15, 23, 42, 0.04);
-        }
-        .shadow-ambient-lg {
-          box-shadow: 0px 12px 40px rgba(15, 23, 42, 0.08);
-        }
-        
-        /* Interactive Classes */
-        @media (prefers-reduced-motion: no-preference) {
-          .reveal {
-            opacity: 0;
-            transform: translateY(30px);
-            transition: opacity 0.8s ease-out, transform 0.8s ease-out;
-          }
-          .reveal.active {
-            opacity: 1;
-            transform: translateY(0);
-          }
-          
-          .stagger-row {
-            opacity: 0;
-            transform: translateY(20px);
-            transition: opacity 0.5s ease-out, transform 0.5s ease-out;
-          }
-          .stagger-row.active {
-            opacity: 1;
-            transform: translateY(0);
-          }
-          
-          .progress-fill {
-            width: 0%;
-            transition: width 1.5s cubic-bezier(0.22, 1, 0.36, 1);
-          }
-          .progress-fill.active {
-            width: 82%;
-          }
-        }
-
-        .table-row-hover:hover {
-          background-color: rgba(59, 130, 246, 0.05);
-        }
-
-        /* Hover Effects */
-        .before-after-container:hover .before-card {
-          opacity: 0.7;
-          transform: scale(0.98);
-        }
-        .before-after-container:hover .after-card {
-          transform: scale(1.02);
-          box-shadow: 0px 12px 40px rgba(16, 185, 129, 0.15);
-        }
-        .before-card, .after-card {
-          transition: all 0.4s ease-out;
-        }
-
-        .benefit-card {
-          transition: all 0.3s ease-out;
-        }
-        .benefit-card:hover {
-          border-color: rgba(59, 130, 246, 0.3);
-          box-shadow: 0 0 20px rgba(59, 130, 246, 0.1);
-        }
-        .benefit-card:hover .material-symbols-outlined {
-          transform: translateY(-2px) scale(1.1);
-          transition: transform 0.3s ease-out;
-        }
-      `}} />
-
-      {/* TopNavBar */}
-      <nav className="bg-surface/90 backdrop-blur-sm fixed top-0 w-full z-50 border-b border-border-subtle">
-        <div className="flex justify-between items-center h-20 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto">
-          <Link to="/" className="text-headline-sm font-headline-sm font-bold text-[#0f172a] tracking-tight hover:no-underline">
-            STRAVOTECH
+    <div className="min-h-screen flex flex-col bg-[#F7FAF7] text-[#141D1A] font-['Instrument_Sans',sans-serif] antialiased selection:bg-[#E6F4F0] selection:text-[#004536]">
+      {/* Top Nav Bar */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-[#D5DFDA]">
+        <div className="max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-4">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5E4B] rounded-md"
+          >
+            <span className="w-8 h-8 rounded-md bg-[#0F5E4B] text-white flex items-center justify-center shadow-[0_1px_2px_rgba(15,94,75,0.28)]">
+              <Shield className="w-4 h-4" />
+            </span>
+            <span className="font-['Wix_Madefor_Display',sans-serif] font-bold text-lg text-[#141D1A] tracking-tight">
+              Stravotech
+            </span>
           </Link>
-          <span className="hidden sm:inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1 text-[10px] font-bold text-blue-700">CLOSED BETA</span>
-          
-          <div className="hidden md:flex gap-8">
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors duration-200 hover:no-underline" href="#product">Product</a>
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors duration-200 hover:no-underline" href="#solutions">Solutions</a>
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors duration-200 hover:no-underline" href="#pricing">Pricing</a>
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors duration-200 hover:no-underline" href="#case-studies">Case Studies</a>
-          </div>
-          
-          <div className="flex items-center gap-4">
-            {isAuthenticated ? (
-              <button 
-                onClick={() => navigate('/dashboard')} 
-                className="bg-[#3B82F6] hover:bg-secondary-container text-on-primary font-label-caps text-label-caps py-3 px-6 rounded-lg transition-colors shadow-ambient"
+
+          <nav className="hidden md:flex items-center gap-8 text-sm font-medium" aria-label="Primary">
+            <a href="#product" className="text-[#4B5954] hover:text-[#0F5E4B] transition-colors">
+              Product
+            </a>
+            <a href="#workflow" className="text-[#4B5954] hover:text-[#0F5E4B] transition-colors">
+              API
+            </a>
+            <a href="#decision-routing" className="text-[#4B5954] hover:text-[#0F5E4B] transition-colors">
+              Workflow
+            </a>
+            <a href="#faq" className="text-[#4B5954] hover:text-[#0F5E4B] transition-colors">
+              FAQ
+            </a>
+          </nav>
+
+          <div className="flex items-center gap-3 shrink-0">
+            {user ? (
+              <Link
+                to="/dashboard"
+                className="font-medium text-sm text-white bg-[#0F5E4B] hover:bg-[#004536] px-4 py-2 rounded-md shadow-xs transition-colors"
               >
-                Go to Dashboard
-              </button>
+                Dashboard
+              </Link>
             ) : (
               <>
-                <Link to="/login" className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors duration-200 hover:no-underline mr-2">
-                  Sign In
-                </Link>
-                <button 
-                  onClick={handleCtaClick} 
-                  className="hidden sm:block bg-[#3B82F6] hover:bg-secondary-container text-on-primary font-label-caps text-label-caps py-3 px-6 rounded-lg transition-colors shadow-ambient"
+                <Link
+                  to="/login"
+                  className="font-medium text-sm text-[#4B5954] hover:text-[#141D1A] px-3 py-1.5 rounded-md whitespace-nowrap transition-colors"
                 >
-                  Join Early Access
-                </button>
+                  Sign in
+                </Link>
+                <a
+                  href="#cta"
+                  className="group inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-md bg-[#0F5E4B] text-white shadow-[0_1px_2px_rgba(15,94,75,0.28),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-[#004536] hover:-translate-y-px active:translate-y-0 active:scale-[0.98] font-medium text-sm whitespace-nowrap transition-all"
+                >
+                  <span>Get Started</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                </a>
               </>
             )}
-            <div className="md:hidden">
-              <button className="p-2 text-on-surface" onClick={handleCtaClick}>
-                <span className="material-symbols-outlined">menu</span>
-              </button>
-            </div>
+
+            {/* Mobile menu button */}
+            <button
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="md:hidden p-1.5 rounded-md text-[#4B5954] hover:text-[#141D1A] hover:bg-slate-100"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
-      </nav>
 
-      {/* Hero Section */}
-      <section className="pt-32 pb-24 md:pt-48 md:pb-32 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto overflow-hidden relative reveal">
-        <div className="absolute inset-0 bg-pattern opacity-50 -z-10"></div>
-        <div className="absolute top-0 right-0 w-[800px] h-[800px] bg-[#3B82F6] opacity-[0.03] rounded-full blur-3xl -z-10 -translate-y-1/2 translate-x-1/3"></div>
-        
-        <div className="grid md:grid-cols-12 gap-gutter items-center">
-          <div className="md:col-span-5 space-y-8 relative z-10">
-            <div className="inline-flex items-center gap-2 bg-surface-container px-3 py-1.5 rounded-full border border-border-subtle">
-              <span className="w-2 h-2 rounded-full bg-status-protected"></span>
-              <span className="font-label-caps text-label-caps text-on-surface-variant">Closed Beta for AI Founders</span>
-            </div>
-            
-            <h1 className="font-display-lg-mobile text-display-lg-mobile md:font-display-lg md:text-display-lg text-[#0f172a] leading-tight">
-              Stop paying for <span className="text-[#3B82F6]">fake users.</span>
-            </h1>
-            
-            <p className="font-body-lg text-body-lg text-on-surface-variant max-w-xl">
-              STRAVOTECH helps AI SaaS founders block risky signups before they burn AI credits, enter your CRM, pollute your email list, or make your analytics lie.
-            </p>
-            
-            <div className="bg-[rgba(245,158,11,0.1)] border border-[rgba(245,158,11,0.2)] rounded-lg p-4 text-sm text-[#0f172a] font-medium shadow-sm flex items-start gap-2">
-              <span className="material-symbols-outlined text-status-warning text-[18px] mt-0.5">warning</span>
-              <span>Every fake signup can become a wasted AI credit, a junk CRM contact, a useless email subscriber, and a misleading growth signal.</span>
-            </div>
-            
-            <div className="flex flex-col sm:flex-row gap-4 pt-4">
-              <button 
-                onClick={handleCtaClick} 
-                className="bg-[#3B82F6] hover:bg-secondary-container text-on-primary font-label-caps text-label-caps py-4 px-8 rounded-lg transition-colors shadow-ambient text-center"
+        {/* Mobile menu dropdown */}
+        {mobileMenuOpen && (
+          <div className="md:hidden px-4 pt-2 pb-5 bg-white border-b border-[#D5DFDA] space-y-2">
+            <a
+              href="#product"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-1.5 text-sm font-medium text-[#4B5954] hover:text-[#0F5E4B]"
+            >
+              Product
+            </a>
+            <a
+              href="#workflow"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-1.5 text-sm font-medium text-[#4B5954] hover:text-[#0F5E4B]"
+            >
+              API
+            </a>
+            <a
+              href="#decision-routing"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-1.5 text-sm font-medium text-[#4B5954] hover:text-[#0F5E4B]"
+            >
+              Workflow
+            </a>
+            <a
+              href="#faq"
+              onClick={() => setMobileMenuOpen(false)}
+              className="block py-1.5 text-sm font-medium text-[#4B5954] hover:text-[#0F5E4B]"
+            >
+              FAQ
+            </a>
+            <div className="pt-3 border-t border-[#D5DFDA] flex flex-col gap-2">
+              <Link
+                to="/login"
+                className="w-full text-center py-2 text-sm font-medium text-[#4B5954] hover:bg-slate-50 rounded-md"
               >
-                Join the Beta
-              </button>
-              <a 
-                className="bg-surface-card hover:bg-surface-container border border-border-subtle text-[#0f172a] font-label-caps text-label-caps py-4 px-8 rounded-lg transition-colors flex items-center justify-center gap-2 hover:no-underline" 
-                href="#before-after"
+                Sign in
+              </Link>
+              <a
+                href="#cta"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full text-center py-2 text-sm font-medium text-white bg-[#0F5E4B] rounded-md shadow-xs"
               >
-                <span className="material-symbols-outlined text-[18px]">compare_arrows</span>
-                See Before vs After
+                Get Started
               </a>
             </div>
           </div>
-          
-          {/* Hero Visual: Dashboard UI */}
-          <div className="md:col-span-7 relative z-10 mt-12 md:mt-0">
-            <div className="absolute -inset-4 bg-gradient-to-tr from-[#3B82F6]/5 to-transparent rounded-2xl -z-10"></div>
-            <div className="bg-surface-card border border-border-subtle rounded-xl p-6 md:p-8 shadow-ambient-lg relative overflow-hidden">
-              <div className="absolute top-0 right-0 w-64 h-64 bg-[#3B82F6]/5 rounded-bl-full -z-10"></div>
-              
-              <div className="flex justify-between items-center border-b border-border-subtle pb-5 mb-6">
-                <div className="flex items-center gap-4">
-                  <div className="w-10 h-10 rounded-xl bg-[#0f172a] flex items-center justify-center text-on-primary shadow-sm">
-                    <span className="material-symbols-outlined">shield</span>
-                  </div>
-                  <div>
-                    <h3 className="font-headline-sm text-lg font-bold text-[#0f172a] leading-none mb-1">Signup Quality</h3>
-                    <div className="flex items-center gap-2">
-                      <div className="w-16 h-1.5 bg-border-subtle rounded-full overflow-hidden">
-                        <div 
-                          className="h-full bg-status-protected" 
-                          style={{
-                            width: progressActive ? '82%' : '0%',
-                            transition: 'width 1.5s cubic-bezier(0.22, 1, 0.36, 1)'
+        )}
+      </header>
+
+      <main className="flex-1">
+        {/* Hero Section with Layered Interactive Signup-Analysis Flow */}
+        <section className="border-b border-[#D5DFDA] bg-white relative overflow-hidden">
+          <div className="max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 py-16 lg:py-24 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+            {/* Left Hero Column */}
+            <div className="lg:col-span-5 flex flex-col gap-6 items-start reveal-up">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#E6F4F0] text-[#004536] border border-[#0F5E4B]/15">
+                <span className="w-1.5 h-1.5 rounded-full bg-[#0F5E4B] pulse-dot"></span>
+                <span className="font-['Spline_Sans_Mono',monospace] text-xs font-medium">
+                  Signup Risk Protection · Sample Demo
+                </span>
+              </div>
+
+              <h1 className="font-['Wix_Madefor_Display',sans-serif] text-4xl sm:text-5xl lg:text-[52px] font-bold text-[#141D1A] leading-[1.12] tracking-tight">
+                Know who's really signing up.
+              </h1>
+
+              <p className="text-base sm:text-lg text-[#4B5954] max-w-prose leading-relaxed">
+                Understand signup risk with email, IP and domain intelligence before automated signups burn your trial quotas or pollute your database.
+              </p>
+
+              <div className="flex flex-wrap items-center gap-3 pt-2">
+                <a
+                  href="#cta"
+                  className="group inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#0F5E4B] text-white shadow-[0_1px_2px_rgba(15,94,75,0.28),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-[#004536] hover:-translate-y-px active:translate-y-0 active:scale-[0.98] transition-all font-medium text-sm"
+                >
+                  <span>Get Started</span>
+                  <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+                </a>
+                <a
+                  href="#workflow"
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-white text-[#141D1A] border border-[#D5DFDA] shadow-xs hover:bg-[#E6F4F0]/45 hover:border-[#0F5E4B]/40 hover:text-[#004536] hover:-translate-y-px active:translate-y-0 active:scale-[0.98] transition-all font-medium text-sm"
+                >
+                  <Code className="w-4 h-4 text-[#0F5E4B]" />
+                  <span>Explore the API</span>
+                </a>
+              </div>
+            </div>
+
+            {/* Right Hero Column: Layered Interactive Signup-Analysis Preview */}
+            <div className="lg:col-span-7 reveal-up">
+              <div className="bg-[#F7FAF7] border border-[#D5DFDA] rounded-xl overflow-hidden shadow-[0_14px_36px_rgba(20,29,26,0.07)]">
+                {/* Scenario Switcher Bar */}
+                <div className="bg-[#EFF3F1] border-b border-[#D5DFDA] px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Sample signup checks">
+                    {Object.values(SCENARIOS).map((scenario) => {
+                      const isActive = activeScenario.id === scenario.id && !customEmail;
+                      return (
+                        <button
+                          key={scenario.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveScenarioKey(scenario.id);
+                            setCustomEmail('');
                           }}
-                        />
+                          className={`px-3 py-1 rounded-md font-['Spline_Sans_Mono',monospace] text-xs transition-colors ${
+                            isActive
+                              ? 'bg-white text-[#141D1A] border border-[#D5DFDA] shadow-xs font-semibold'
+                              : 'text-[#4B5954] hover:text-[#141D1A]'
+                          }`}
+                        >
+                          {scenario.tabLabel}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <span className="text-xs font-medium text-[#4B5954]">Sample Preview</span>
+                </div>
+
+                {/* Custom Test Input Bar */}
+                <div className="bg-white px-4 py-2.5 border-b border-[#D5DFDA] flex items-center gap-2">
+                  <Search className="w-3.5 h-3.5 text-[#4B5954] shrink-0" />
+                  <input
+                    type="text"
+                    value={customEmail}
+                    onChange={(e) => setCustomEmail(e.target.value)}
+                    placeholder="Or test custom email (e.g. founder+trial@gmail.com)..."
+                    className="w-full text-xs font-['Spline_Sans_Mono',monospace] text-[#141D1A] placeholder:text-[#4B5954]/60 bg-transparent focus:outline-none"
+                  />
+                  {customEmail && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomEmail('')}
+                      className="text-[11px] text-[#4B5954] hover:text-[#141D1A] px-1.5 py-0.5 rounded"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {/* 3-Layer Analysis Pipeline */}
+                <div className="p-5 sm:p-6 flex flex-col gap-3">
+                  {/* Layer 1: Signup Identity */}
+                  <div className="bg-white border border-[#D5DFDA] rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <span className="w-8 h-8 rounded-md bg-[#E6F4F0] text-[#0F5E4B] flex items-center justify-center shrink-0">
+                        <Search className="w-4 h-4" />
+                      </span>
+                      <div className="flex flex-col">
+                        <span className="text-xs font-medium text-[#4B5954]">Signup Identity</span>
+                        <span className="font-['Spline_Sans_Mono',monospace] text-sm text-[#141D1A]">
+                          {activeScenario.identity}
+                        </span>
                       </div>
-                      <p className="text-[13px] text-status-protected font-semibold">{counters.score}/100 Score</p>
+                    </div>
+                    <span className="font-['Spline_Sans_Mono',monospace] text-xs text-[#4B5954] bg-[#EFF3F1] px-2 py-0.5 rounded">
+                      {activeScenario.signupId}
+                    </span>
+                  </div>
+
+                  {/* Connector Arrow Down */}
+                  <div className="flex justify-center -my-1" aria-hidden="true">
+                    <div className="flex flex-col items-center">
+                      <span className="w-px h-3 bg-[#0F5E4B]/40"></span>
+                      <ChevronDown className="w-3.5 h-3.5 text-[#0F5E4B] -mt-1" />
                     </div>
                   </div>
-                </div>
-                <div className="text-right">
-                  <span className="font-label-caps text-[11px] bg-surface-container px-2 py-1 rounded text-on-surface-variant border border-border-subtle">Last 24h</span>
-                </div>
-              </div>
-              
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8" id="dashboard-stats">
-                <div className="bg-surface p-4 rounded-lg border border-border-subtle hover:border-[#3B82F6]/30 transition-colors">
-                  <p className="text-[12px] text-on-surface-variant mb-1 font-medium">Fake Signups Blocked</p>
-                  <p className="font-headline-sm text-2xl text-[#0f172a]">{counters.blocked}</p>
-                </div>
-                <div className="bg-surface p-4 rounded-lg border border-border-subtle hover:border-[#3B82F6]/30 transition-colors">
-                  <p className="text-[12px] text-on-surface-variant mb-1 font-medium">AI Credits Saved</p>
-                  <p className="font-headline-sm text-2xl text-status-protected">${counters.credits}</p>
-                </div>
-                <div className="bg-surface p-4 rounded-lg border border-border-subtle hover:border-[#3B82F6]/30 transition-colors">
-                  <p className="text-[12px] text-on-surface-variant mb-1 font-medium">Junk Contacts</p>
-                  <p className="font-headline-sm text-2xl text-[#0f172a]">{counters.contacts}</p>
-                </div>
-                <div className="bg-surface p-4 rounded-lg border border-border-subtle hover:border-[#3B82F6]/30 transition-colors">
-                  <p className="text-[12px] text-on-surface-variant mb-1 font-medium">Spend Protected</p>
-                  <p className="font-headline-sm text-2xl text-[#0f172a]">${counters.spend}</p>
-                </div>
-              </div>
-              
-              {/* Risk Event Card */}
-              <div className="border border-status-risk/20 rounded-lg overflow-hidden shadow-sm relative">
-                <div className="absolute top-0 left-0 w-1 h-full bg-status-risk"></div>
-                <div className="bg-[rgba(239,68,68,0.03)] px-5 py-3 border-b border-border-subtle flex justify-between items-center">
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-status-risk text-[18px]">policy</span>
-                    <span className="font-label-caps text-label-caps text-[#0f172a]">Recent Interception</span>
-                  </div>
-                  <span className="bg-[rgba(239,68,68,0.1)] text-status-risk px-2.5 py-1 rounded text-[11px] font-bold tracking-wider border border-[rgba(239,68,68,0.2)]">DECISION: BLOCK</span>
-                </div>
-                <div className="p-5 bg-surface-card">
-                  <div className="flex justify-between items-start mb-5">
-                    <div>
-                      <p className="text-[11px] text-on-surface-variant font-bold uppercase tracking-wider mb-1.5">Email Attempt</p>
-                      <div className="flex items-center gap-2">
-                        <p className="font-code-sm text-base text-[#0f172a] font-medium bg-surface-container-low px-2 py-0.5 rounded">user@tempmail.dev</p>
+
+                  {/* Layer 2: Email, IP & Domain Intelligence */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="bg-white border border-[#D5DFDA] rounded-lg p-3 flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-xs text-[#4B5954]">
+                        <span>Email Intelligence</span>
+                        <span className="text-[#0F5E4B]">@</span>
+                      </div>
+                      <span className={`font-['Spline_Sans_Mono',monospace] text-xs ${activeScenario.emailColor}`}>
+                        {activeScenario.email}
+                      </span>
+                      <div className="h-1.5 rounded-full bg-[#EFF3F1] overflow-hidden mt-1">
+                        <div
+                          className={`h-full ${activeScenario.emailBarColor} rounded-full transition-all duration-300`}
+                          style={{ width: activeScenario.emailW }}
+                        ></div>
                       </div>
                     </div>
-                    <div className="text-right">
-                      <p className="text-[11px] text-on-surface-variant font-bold uppercase tracking-wider mb-1.5">Risk Score</p>
-                      <p className="font-headline-sm text-2xl text-status-risk leading-none">{counters.liveScore}</p>
+
+                    <div className="bg-white border border-[#D5DFDA] rounded-lg p-3 flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-xs text-[#4B5954]">
+                        <span>IP Reputation</span>
+                        <span className="text-[#0F5E4B]">🌐</span>
+                      </div>
+                      <span className={`font-['Spline_Sans_Mono',monospace] text-xs ${activeScenario.ipColor}`}>
+                        {activeScenario.ip}
+                      </span>
+                      <div className="h-1.5 rounded-full bg-[#EFF3F1] overflow-hidden mt-1">
+                        <div
+                          className={`h-full ${activeScenario.ipBarColor} rounded-full transition-all duration-300`}
+                          style={{ width: activeScenario.ipW }}
+                        ></div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white border border-[#D5DFDA] rounded-lg p-3 flex flex-col gap-1">
+                      <div className="flex items-center justify-between text-xs text-[#4B5954]">
+                        <span>Domain Analysis</span>
+                        <span className="text-[#0F5E4B]">DNS</span>
+                      </div>
+                      <span className={`font-['Spline_Sans_Mono',monospace] text-xs ${activeScenario.domainColor}`}>
+                        {activeScenario.domain}
+                      </span>
+                      <div className="h-1.5 rounded-full bg-[#EFF3F1] overflow-hidden mt-1">
+                        <div
+                          className={`h-full ${activeScenario.domainBarColor} rounded-full transition-all duration-300`}
+                          style={{ width: activeScenario.domainW }}
+                        ></div>
+                      </div>
                     </div>
                   </div>
-                  <div className="space-y-3">
-                    <p className="text-[11px] text-on-surface-variant font-bold uppercase tracking-wider">Flags Detected</p>
-                    <div className="flex flex-wrap gap-2">
-                      <span className="px-2.5 py-1.5 bg-[rgba(239,68,68,0.05)] border border-[rgba(239,68,68,0.2)] rounded-md text-[12px] font-mono text-status-risk flex items-center gap-1.5 shadow-sm">
-                        <span className="material-symbols-outlined text-[14px]">mail</span> temporary_email
-                      </span>
-                      <span className="px-2.5 py-1.5 bg-surface-container border border-border-subtle rounded-md text-[12px] font-mono text-on-surface-variant flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[14px]">router</span> repeat_ip
-                      </span>
-                      <span className="px-2.5 py-1.5 bg-surface-container border border-border-subtle rounded-md text-[12px] font-mono text-on-surface-variant flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[14px]">vpn_key</span> vpn_detected
-                      </span>
-                      <span className="px-2.5 py-1.5 bg-surface-container border border-border-subtle rounded-md text-[12px] font-mono text-on-surface-variant flex items-center gap-1.5">
-                        <span className="material-symbols-outlined text-[14px]">speed</span> suspicious_velocity
+
+                  {/* Connector Arrow Down */}
+                  <div className="flex justify-center -my-1" aria-hidden="true">
+                    <div className="flex flex-col items-center">
+                      <span className="w-px h-3 bg-[#0F5E4B]/40"></span>
+                      <ChevronDown className="w-3.5 h-3.5 text-[#0F5E4B] -mt-1" />
+                    </div>
+                  </div>
+
+                  {/* Layer 3: Risk Score Gauge & Final Decision */}
+                  <div className="bg-white border border-[#D5DFDA] rounded-lg p-4 flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-4">
+                      {/* SVG Gauge */}
+                      <div className="relative w-14 h-14 flex items-center justify-center shrink-0">
+                        <svg className="w-14 h-14 -rotate-90" viewBox="0 0 100 100" aria-hidden="true">
+                          <circle cx="50" cy="50" r="40" fill="none" stroke="#EFF3F1" strokeWidth="11" />
+                          <circle
+                            cx="50"
+                            cy="50"
+                            r="40"
+                            fill="none"
+                            stroke={activeScenario.ringColor}
+                            strokeWidth="11"
+                            strokeLinecap="round"
+                            strokeDasharray="251.2"
+                            strokeDashoffset={activeScenario.offset}
+                            style={{ transition: 'stroke-dashoffset 0.35s ease, stroke 0.25s ease' }}
+                          />
+                        </svg>
+                        <span className="absolute font-['Wix_Madefor_Display',sans-serif] font-bold text-sm text-[#141D1A] tabular-nums">
+                          {activeScenario.score}
+                        </span>
+                      </div>
+                      <div className="flex flex-col">
+                        <span className="text-xs text-[#4B5954]">Risk Score</span>
+                        <span className="font-semibold text-sm text-[#141D1A]">
+                          {activeScenario.riskLabel}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col items-end gap-1">
+                      <span className="text-xs text-[#4B5954]">Final Decision</span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full font-medium text-xs ${activeScenario.pillBg} ${activeScenario.pillText}`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${activeScenario.dotBg}`}></span>
+                        <span>{activeScenario.decisionText}</span>
                       </span>
                     </div>
                   </div>
                 </div>
+
+                {/* Live API Contract Preview in Dark Pine Box */}
+                <div className="bg-[#142620] text-[#F3FFF8] px-5 py-4 font-['Spline_Sans_Mono',monospace] text-xs overflow-x-auto leading-relaxed border-t border-[#D5DFDA]">
+                  <pre className="m-0">
+                    <code>{activeScenario.json}</code>
+                  </pre>
+                </div>
               </div>
-              
-              <div className="mt-4 text-center">
-                <span className="inline-flex items-center bg-[#F8FAFC] border border-border-subtle text-[11px] font-bold text-on-surface-variant uppercase tracking-wider px-3 py-1.5 rounded-full">
-                  <span className="material-symbols-outlined text-[14px] align-middle mr-1 text-status-protected">check_circle</span>
-                  Blocked before product access, CRM entry, and email campaigns
+            </div>
+          </div>
+        </section>
+
+        {/* Signal Intelligence Section */}
+        <section id="product" className="max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 py-20 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+          <div className="lg:col-span-5 flex flex-col gap-4">
+            <span className="font-['Spline_Sans_Mono',monospace] text-xs font-semibold text-[#0F5E4B] uppercase tracking-wider">
+              Signal Intelligence
+            </span>
+            <h2 className="font-['Wix_Madefor_Display',sans-serif] text-3xl sm:text-4xl font-bold text-[#141D1A] tracking-tight">
+              Every signup evaluated before account creation
+            </h2>
+            <p className="text-base text-[#4B5954] leading-relaxed">
+              Combine email hygiene, IP reputation, and domain checks into a transparent risk score and an immediate Allow, Review, or Block decision.
+            </p>
+
+            <div className="divide-y divide-[#D5DFDA] border-y border-[#D5DFDA] mt-3">
+              <div className="py-3.5 flex items-start gap-3">
+                <span className="text-base text-[#0F5E4B] mt-0.5">@</span>
+                <div>
+                  <h3 className="font-semibold text-sm text-[#141D1A]">Email & disposable checks</h3>
+                  <p className="text-xs text-[#4B5954] mt-0.5">
+                    Identify burner providers, role addresses, and malformed domains.
+                  </p>
+                </div>
+              </div>
+
+              <div className="py-3.5 flex items-start gap-3">
+                <span className="text-base text-[#0F5E4B] mt-0.5">🌐</span>
+                <div>
+                  <h3 className="font-semibold text-sm text-[#141D1A]">IP reputation & network ASN</h3>
+                  <p className="text-xs text-[#4B5954] mt-0.5">
+                    Spot datacenter ranges, VPN exit nodes, and high-risk relays.
+                  </p>
+                </div>
+              </div>
+
+              <div className="py-3.5 flex items-start gap-3">
+                <span className="text-base text-[#0F5E4B] mt-0.5">DNS</span>
+                <div>
+                  <h3 className="font-semibold text-sm text-[#141D1A]">Domain age & MX verification</h3>
+                  <p className="text-xs text-[#4B5954] mt-0.5">
+                    Flag newly registered domains and missing mail exchange records.
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Layered Decision Matrix Visual */}
+          <div id="decision-routing" className="lg:col-span-7 bg-white border border-[#D5DFDA] rounded-xl p-6 sm:p-8 flex flex-col gap-6 shadow-[0_8px_24px_rgba(20,29,26,0.04)]">
+            <div className="flex items-center justify-between border-b border-[#D5DFDA] pb-4">
+              <div>
+                <h3 className="font-['Wix_Madefor_Display',sans-serif] font-bold text-lg text-[#141D1A]">
+                  Automated Decision Routing
+                </h3>
+                <p className="text-xs text-[#4B5954]">Operator threshold policy</p>
+              </div>
+              <span className="px-2.5 py-1 rounded-full bg-[#E6F4F0] text-[#004536] font-['Spline_Sans_Mono',monospace] text-xs font-medium">
+                Standard Policy
+              </span>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              <div className="p-4 rounded-lg bg-[#E7F6EE]/50 border border-[#1B7A4B]/20 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#E7F6EE] text-[#1B7A4B] font-semibold text-xs">
+                    Allow
+                  </span>
+                  <span className="text-sm text-[#141D1A]">
+                    Score 0 – 49 · Verified corporate or clean residential signup
+                  </span>
+                </div>
+                <span className="font-['Spline_Sans_Mono',monospace] text-xs text-[#1B7A4B] font-medium shrink-0">
+                  Auto-create
+                </span>
+              </div>
+
+              <div className="p-4 rounded-lg bg-[#FDF4E3]/60 border border-[#9A5B00]/25 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FDF4E3] text-[#6E4100] font-semibold text-xs">
+                    Review
+                  </span>
+                  <span className="text-sm text-[#141D1A]">
+                    Score 50 – 85 · Routed to operator Review Queue
+                  </span>
+                </div>
+                <span className="font-['Spline_Sans_Mono',monospace] text-xs text-[#6E4100] font-medium shrink-0">
+                  Manual check
+                </span>
+              </div>
+
+              <div className="p-4 rounded-lg bg-[#FCECEB]/50 border border-[#BA1A1A]/20 flex items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#FCECEB] text-[#BA1A1A] font-semibold text-xs">
+                    Block
+                  </span>
+                  <span className="text-sm text-[#141D1A]">
+                    Score 86 – 100 · Disposable domain or Tor exit node
+                  </span>
+                </div>
+                <span className="font-['Spline_Sans_Mono',monospace] text-xs text-[#BA1A1A] font-medium shrink-0">
+                  Reject request
                 </span>
               </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Before vs After Section */}
-      <section className="py-24 bg-surface-container-lowest border-y border-border-subtle px-margin-mobile md:px-margin-desktop reveal" id="before-after">
-        <div className="max-w-container-max mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="font-headline-md text-headline-md text-[#0f172a] mb-4">The real cost of unprotected signups.</h2>
-            <p className="text-on-surface-variant text-lg max-w-2xl mx-auto">See how fake growth silently drains your resources, and how STRAVOTECH instantly fixes it.</p>
-          </div>
-          
-          <div className="grid md:grid-cols-2 gap-8 lg:gap-12 before-after-container">
-            {/* Before Card */}
-            <div className="bg-surface-card border border-[rgba(239,68,68,0.3)] rounded-2xl p-8 shadow-ambient relative overflow-hidden before-card">
-              <div className="absolute top-0 left-0 w-full h-1 bg-status-risk"></div>
-              <div className="flex items-center gap-3 mb-8">
-                <div className="w-10 h-10 rounded-full bg-[rgba(239,68,68,0.1)] flex items-center justify-center text-status-risk">
-                  <span className="material-symbols-outlined">trending_down</span>
-                </div>
-                <h3 className="font-headline-sm text-2xl font-bold text-[#0f172a]">Before STRAVOTECH</h3>
-              </div>
-              <ul className="space-y-4">
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-risk mt-0.5">close</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">More signups, lower conversion</p>
-                    <p className="text-sm text-on-surface-variant">Top-line growth looks good, but real revenue doesn't match.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-risk mt-0.5">close</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">Expensive AI credits disappearing</p>
-                    <p className="text-sm text-on-surface-variant">Bots and abusers burn through your API limits on free tiers.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-risk mt-0.5">close</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">CRM full of junk</p>
-                    <p className="text-sm text-on-surface-variant">Sales wastes time qualifying disposable email addresses.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-risk mt-0.5">close</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">Paying for Mailchimp spam</p>
-                    <p className="text-sm text-on-surface-variant">Marketing tiers balloon as you pay to email fake accounts.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-risk mt-0.5">close</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">Founder guessing game</p>
-                    <p className="text-sm text-on-surface-variant">You can't trust your product analytics or retention curves.</p>
-                  </div>
-                </li>
-              </ul>
-            </div>
-            
-            {/* After Card */}
-            <div className="bg-surface-card border border-[rgba(16,185,129,0.4)] rounded-2xl p-8 shadow-ambient relative overflow-hidden after-card z-10">
-              <div className="absolute top-0 left-0 w-full h-1 bg-status-protected"></div>
-              <div className="absolute top-0 right-0 w-32 h-32 bg-[rgba(16,185,129,0.05)] rounded-bl-full -z-10"></div>
-              <div className="flex items-center gap-3 mb-8">
-                <div className="w-10 h-10 rounded-full bg-[rgba(16,185,129,0.1)] flex items-center justify-center text-status-protected">
-                  <span className="material-symbols-outlined">trending_up</span>
-                </div>
-                <h3 className="font-headline-sm text-2xl font-bold text-[#0f172a]">After STRAVOTECH</h3>
-              </div>
-              <ul className="space-y-4">
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-protected mt-0.5">check_circle</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">Risky signups blocked instantly</p>
-                    <p className="text-sm text-on-surface-variant">Bad actors are stopped at the door, automatically.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-protected mt-0.5">check_circle</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">AI credits protected</p>
-                    <p className="text-sm text-on-surface-variant">Every cent goes toward legitimate users experiencing your product.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-protected mt-0.5">check_circle</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">Clean, actionable CRM</p>
-                    <p className="text-sm text-on-surface-variant">Sales only talks to high-intent, real humans.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-protected mt-0.5">check_circle</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">List quality up, costs down</p>
-                    <p className="text-sm text-on-surface-variant">Stop paying marketing tools for dead-end contacts.</p>
-                  </div>
-                </li>
-                <li className="flex items-start gap-3">
-                  <span className="material-symbols-outlined text-status-protected mt-0.5">check_circle</span>
-                  <div>
-                    <p className="font-semibold text-[#0f172a]">Reliable analytics</p>
-                    <p className="text-sm text-on-surface-variant">Make product decisions based on clean, trustworthy data.</p>
-                  </div>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Marketing Tools Protection Section */}
-      <section className="py-24 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto reveal">
-        <div className="bg-[#0f172a] rounded-3xl p-8 md:p-16 text-center relative overflow-hidden shadow-ambient-lg">
-          <div className="absolute inset-0 bg-pattern opacity-10"></div>
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-2xl h-64 bg-[#3B82F6]/20 blur-[100px] rounded-full"></div>
-          
-          <div className="relative z-10 max-w-3xl mx-auto">
-            <span className="material-symbols-outlined text-[#3B82F6] text-5xl mb-6">outgoing_mail</span>
-            <h2 className="font-headline-md text-3xl md:text-4xl text-white mb-6 font-bold">Your email tool sends to the list.<br/>STRAVOTECH protects who enters it.</h2>
-            <p className="text-[#94a3b8] text-lg mb-8 leading-relaxed">
-              Mailchimp, HubSpot, and other marketing platforms are built to send emails, not to detect abusive signups or free-tier farmers. Every fake account that slips through becomes a permanent liability on your monthly bill.
-            </p>
-            <div className="inline-block bg-[rgba(59,130,246,0.15)] border border-[rgba(59,130,246,0.3)] px-6 py-4 rounded-xl">
-              <p className="text-white font-semibold text-lg">Do not pay to market to users who should never have entered your product.</p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Competitor Comparison Table */}
-      <section className="py-24 bg-surface-container-low border-y border-border-subtle px-margin-mobile md:px-margin-desktop reveal" id="product">
-        <div className="max-w-container-max mx-auto">
-          <div className="text-center mb-16">
-            <h2 className="font-headline-md text-headline-md text-[#0f172a] mb-4">Email validation is not signup protection.</h2>
-            <p className="text-on-surface-variant text-lg">Basic validators only check if an email exists. STRAVOTECH analyzes intent.</p>
-          </div>
-          
-          <div className="overflow-x-auto pb-8">
-            <div className="min-w-[800px] bg-surface-card border border-border-subtle rounded-2xl shadow-ambient overflow-hidden">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-surface-container border-b border-border-subtle">
-                    <th className="p-5 font-semibold text-[#0f172a] w-1/3">Feature</th>
-                    <th className="p-5 font-semibold text-on-surface-variant text-center text-sm w-1/6">Disposable Email Tools</th>
-                    <th className="p-5 font-semibold text-on-surface-variant text-center text-sm w-1/6">Email Validators</th>
-                    <th className="p-5 font-semibold text-on-surface-variant text-center text-sm w-1/6">Email Marketing Tools</th>
-                    <th className="p-5 font-bold text-[#3B82F6] text-center w-1/6 bg-[#3B82F6]/5 border-l border-border-subtle relative">
-                      <div className="absolute -top-3 left-1/2 -translate-x-1/2 whitespace-nowrap bg-[#3B82F6] text-white text-[10px] font-bold uppercase tracking-wider px-2 py-1 rounded-full shadow-sm">
-                        Full Protection
-                      </div>
-                      STRAVOTECH
-                    </th>
-                  </tr>
-                </thead>
-                <tbody className="text-sm table-body-stagger">
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors stagger-row" style={{ transitionDelay: '50ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a]">Detect temp emails</td>
-                    <td className="p-5 text-center text-status-protected"><span className="material-symbols-outlined">check</span></td>
-                    <td className="p-5 text-center text-status-protected"><span className="material-symbols-outlined">check</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-status-protected bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">check_circle</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors stagger-row" style={{ transitionDelay: '100ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a]">Detect repeat signups</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-status-protected bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">check_circle</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors stagger-row" style={{ transitionDelay: '150ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a]">Detect suspicious velocity</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-status-protected bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">check_circle</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors stagger-row" style={{ transitionDelay: '200ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a]">Detect VPN/proxy risk</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-status-protected bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">check_circle</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors stagger-row" style={{ transitionDelay: '250ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a]">Stop free-credit abuse</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">remove</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">remove</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-status-protected bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">check_circle</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors bg-surface-container-lowest stagger-row" style={{ transitionDelay: '300ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a] italic">Protect AI credits</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-[#3B82F6] bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">verified</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors bg-surface-container-lowest stagger-row" style={{ transitionDelay: '350ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a] italic">Protect CRM quality</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">remove</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">remove</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-[#3B82F6] bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">verified</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors bg-surface-container-lowest stagger-row" style={{ transitionDelay: '400ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a] italic">Protect email marketing spend</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">remove</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">remove</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-[#3B82F6] bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">verified</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors bg-surface-container-lowest stagger-row" style={{ transitionDelay: '450ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a] italic">Protect analytics accuracy</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-[#3B82F6] bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">verified</span></td>
-                  </tr>
-                  <tr className="border-b border-border-subtle table-row-hover transition-colors stagger-row" style={{ transitionDelay: '500ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a]">Give Allow / Review / Block decision</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-status-protected bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">check_circle</span></td>
-                  </tr>
-                  <tr className="table-row-hover transition-colors stagger-row" style={{ transitionDelay: '550ms' }}>
-                    <td className="p-5 font-medium text-[#0f172a]">Built for AI SaaS founders</td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-outline-variant"><span className="material-symbols-outlined">close</span></td>
-                    <td className="p-5 text-center text-status-protected bg-[#3B82F6]/5 border-l border-border-subtle font-bold"><span className="material-symbols-outlined">check_circle</span></td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Benefit Cards Section */}
-      <section className="py-24 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto reveal" id="solutions">
-        <div className="text-center mb-16">
-          <h2 className="font-headline-md text-headline-md text-[#0f172a] mb-4">STRAVOTECH is not a cost.<br/>It is insurance against fake growth.</h2>
-        </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-surface-card border border-border-subtle p-8 rounded-2xl shadow-ambient hover:shadow-ambient-lg transition-shadow benefit-card">
-            <div className="w-12 h-12 bg-[#3B82F6]/10 text-[#3B82F6] rounded-xl flex items-center justify-center mb-6">
-              <span className="material-symbols-outlined transition-transform duration-300">smart_toy</span>
-            </div>
-            <h3 className="font-headline-sm text-xl font-bold text-[#0f172a] mb-3">Save AI credits</h3>
-            <p className="text-on-surface-variant text-sm">Stop bots from draining your expensive OpenAI or Anthropic API limits during free trials.</p>
-          </div>
-          
-          <div className="bg-surface-card border border-border-subtle p-8 rounded-2xl shadow-ambient hover:shadow-ambient-lg transition-shadow benefit-card">
-            <div className="w-12 h-12 bg-status-protected/10 text-status-protected rounded-xl flex items-center justify-center mb-6">
-              <span className="material-symbols-outlined transition-transform duration-300">savings</span>
-            </div>
-            <h3 className="font-headline-sm text-xl font-bold text-[#0f172a] mb-3">Protect marketing spend</h3>
-            <p className="text-on-surface-variant text-sm">Keep your email marketing tiers low by only storing real, contactable human beings.</p>
-          </div>
-          
-          <div className="bg-surface-card border border-border-subtle p-8 rounded-2xl shadow-ambient hover:shadow-ambient-lg transition-shadow benefit-card">
-            <div className="w-12 h-12 bg-status-warning/10 text-status-warning rounded-xl flex items-center justify-center mb-6">
-              <span className="material-symbols-outlined transition-transform duration-300">contact_mail</span>
-            </div>
-            <h3 className="font-headline-sm text-xl font-bold text-[#0f172a] mb-3">Keep CRM clean</h3>
-            <p className="text-on-surface-variant text-sm">Give your sales team high-intent leads instead of a database full of tempmail addresses.</p>
-          </div>
-          
-          <div className="bg-surface-card border border-border-subtle p-8 rounded-2xl shadow-ambient hover:shadow-ambient-lg transition-shadow md:col-span-1 md:col-start-1 md:col-end-2 xl:col-span-1 benefit-card">
-            <div className="w-12 h-12 bg-[#8b5cf6]/10 text-[#8b5cf6] rounded-xl flex items-center justify-center mb-6">
-              <span className="material-symbols-outlined transition-transform duration-300">analytics</span>
-            </div>
-            <h3 className="font-headline-sm text-xl font-bold text-[#0f172a] mb-3">Trust your analytics</h3>
-            <p className="text-on-surface-variant text-sm">Know your true conversion and retention rates without the noise of automated signup spam.</p>
-          </div>
-          
-          <div className="bg-surface-card border border-border-subtle p-8 rounded-2xl shadow-ambient hover:shadow-ambient-lg transition-shadow md:col-span-2 xl:col-span-2 benefit-card">
-            <div className="w-12 h-12 bg-[#0f172a]/10 text-[#0f172a] rounded-xl flex items-center justify-center mb-6">
-              <span className="material-symbols-outlined transition-transform duration-300">military_tech</span>
-            </div>
-            <h3 className="font-headline-sm text-xl font-bold text-[#0f172a] mb-3">Stand out in market</h3>
-            <p className="text-on-surface-variant text-sm">Build a sustainable, profitable SaaS business based on real usage, while competitors burn runway servicing bots and fake accounts.</p>
-          </div>
-        </div>
-      </section>
-
-      {/* Pricing Section (integrated from LandingPage.jsx design guidelines) */}
-      <section className="py-24 px-margin-mobile md:px-margin-desktop max-w-container-max mx-auto reveal" id="pricing">
-        <div className="text-center mb-16">
-          <h2 className="font-headline-md text-headline-md text-[#0f172a] mb-4">Simple, usage-based pricing</h2>
-          <p className="text-on-surface-variant text-lg">Choose the tier that matches your signups velocity.</p>
-        </div>
-        
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[
-            { name: 'Starter', price: 29, desc: 'Perfect for early-stage founders', features: ['1,000 risk checks/mo', '3 integrations', 'Basic rules', 'Email support'], recommended: false },
-            { name: 'Growth', price: 79, desc: 'For scaling AI SaaS products', features: ['10,000 risk checks/mo', 'All integrations', 'Custom rules', 'Priority support', 'Risk Simulator', 'Review Queue'], recommended: true },
-            { name: 'Pro', price: 199, desc: 'Unlimited protection at scale', features: ['Unlimited risk checks', 'Advanced ML rules', 'Dedicated support', 'Custom blocklists', 'SLA guarantee'], recommended: false }
-          ].map((plan, idx) => (
-            <div 
-              key={idx} 
-              className={`bg-surface-card border rounded-2xl p-8 shadow-ambient flex flex-col relative ${plan.recommended ? 'border-[#3B82F6] ring-1 ring-[#3B82F6]' : 'border-border-subtle'}`}
-            >
-              {plan.recommended && (
-                <div className="absolute -top-3 left-6 bg-[#3B82F6] text-white text-[10px] font-bold uppercase tracking-wider px-3 py-1 rounded-full shadow-sm">
-                  RECOMMENDED
-                </div>
-              )}
-              <h3 className="font-headline-sm text-2xl font-bold text-[#0f172a] mb-2">{plan.name}</h3>
-              <p className="text-xs text-on-surface-variant mb-6">{plan.desc}</p>
-              
-              <div className="flex items-baseline gap-1 mb-6">
-                <span className="font-headline-sm text-4xl font-bold text-[#0f172a]">${plan.price}</span>
-                <span className="text-sm text-on-surface-variant">/mo</span>
-              </div>
-              
-              <div className="border-t border-border-subtle my-6" />
-              
-              <ul className="space-y-3 mb-8 flex-grow">
-                {plan.features.map((feat, fidx) => (
-                  <li key={fidx} className="flex items-center gap-2 text-sm text-on-surface-variant">
-                    <span className="material-symbols-outlined text-status-protected text-[16px]">check_circle</span>
-                    {feat}
-                  </li>
+        {/* Dark-Pine Developer Integration Band */}
+        <section id="workflow" className="bg-[#142620] text-[#F3FFF8] border-y border-[#D5DFDA]">
+          <div className="max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 py-20 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center">
+            <div className="lg:col-span-5 flex flex-col gap-4">
+              <span className="font-['Spline_Sans_Mono',monospace] text-xs font-semibold text-[#E6F4F0] uppercase tracking-wider">
+                Developer Experience
+              </span>
+              <h2 className="font-['Wix_Madefor_Display',sans-serif] text-3xl sm:text-4xl font-bold text-[#F3FFF8] tracking-tight">
+                One endpoint in your registration flow
+              </h2>
+              <p className="text-base text-[#F3FFF8]/80 leading-relaxed">
+                Call <code className="font-['Spline_Sans_Mono',monospace] text-[#E6F4F0] bg-white/10 px-1 py-0.5 rounded">POST /v1/signups/check</code> before creating an account to receive a risk score, signal breakdown, and recommended decision.
+              </p>
+              <div className="pt-2 flex items-center gap-2">
+                {['curl', 'typescript', 'python'].map((tab) => (
+                  <button
+                    key={tab}
+                    onClick={() => setActiveCodeLang(tab)}
+                    className={`px-3 py-1 rounded-md text-xs font-['Spline_Sans_Mono',monospace] transition-colors ${
+                      activeCodeLang === tab
+                        ? 'bg-white/20 text-white font-semibold'
+                        : 'text-[#F3FFF8]/70 hover:text-white'
+                    }`}
+                  >
+                    {tab === 'curl' ? 'cURL' : tab === 'typescript' ? 'Next.js' : 'Python'}
+                  </button>
                 ))}
-              </ul>
-              
-              <button
-                onClick={handleCtaClick}
-                className={`w-full py-3 px-6 rounded-lg font-label-caps text-label-caps text-center transition-colors ${
-                  plan.recommended 
-                    ? 'bg-[#3B82F6] hover:bg-secondary-container text-on-primary shadow-ambient' 
-                    : 'bg-surface border border-border-subtle text-[#0f172a] hover:bg-surface-container'
-                }`}
-              >
-                Request Beta Access
-              </button>
+              </div>
             </div>
-          ))}
-        </div>
-      </section>
 
-      {/* Final CTA */}
-      <section className="py-24 px-margin-mobile md:px-margin-desktop reveal" id="early-access">
-        <div className="max-w-4xl mx-auto bg-surface-card border border-border-subtle rounded-3xl p-10 md:p-16 text-center shadow-ambient-lg relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-b from-[#3B82F6]/5 to-transparent pointer-events-none"></div>
-          <div className="relative z-10 mx-auto mb-5 inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">STRAVOTECH BETA</div>
-          <h2 className="font-headline-md text-3xl md:text-4xl text-[#0f172a] mb-6 font-bold relative z-10">Get early access to STRAVOTECH.</h2>
-          <p className="text-on-surface-variant text-lg mb-10 max-w-2xl mx-auto relative z-10">
-            We are onboarding a small group of AI SaaS founders during closed beta. Share your Gmail or work email and we will contact you when a place opens.
-          </p>
-          <form className="relative z-10 mx-auto flex max-w-xl flex-col gap-3 sm:flex-row" onSubmit={handleEarlyAccess}>
-            <input
-              className="min-w-0 flex-1 rounded-lg border border-border-subtle bg-white px-4 py-4 text-[#0f172a] outline-none focus:ring-2 focus:ring-[#3B82F6]"
-              type="email"
-              required
-              placeholder="you@gmail.com"
-              value={earlyAccessEmail}
-              onChange={event => setEarlyAccessEmail(event.target.value)}
-            />
-            <button className="rounded-lg bg-[#3B82F6] px-8 py-4 font-bold text-white shadow-ambient transition-colors hover:bg-secondary-container disabled:opacity-60" disabled={earlyAccessLoading} type="submit">
-              {earlyAccessLoading ? 'Joining...' : 'Join Early Access'}
-            </button>
-          </form>
-          {earlyAccessStatus && <p className="relative z-10 mt-4 text-sm font-medium text-[#3B82F6]">{earlyAccessStatus}</p>}
-        </div>
-      </section>
+            <div className="lg:col-span-7 bg-[#142620] border border-white/15 rounded-xl p-5 font-['Spline_Sans_Mono',monospace] text-xs text-[#F3FFF8] overflow-x-auto leading-relaxed relative group">
+              <button
+                onClick={handleCopyCode}
+                className="absolute top-4 right-4 p-1.5 rounded-md bg-white/10 hover:bg-white/20 text-[#F3FFF8] transition-colors flex items-center gap-1 text-[11px]"
+              >
+                {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-300" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedCode ? 'Copied' : 'Copy'}</span>
+              </button>
+              <pre className="m-0 pt-2">
+                <code>{CODE_TABS[activeCodeLang]}</code>
+              </pre>
+            </div>
+          </div>
+        </section>
+
+        {/* FAQ Section */}
+        <section id="faq" className="max-w-[900px] mx-auto px-4 sm:px-6 lg:px-8 py-20">
+          <div className="text-center mb-10">
+            <h2 className="font-['Wix_Madefor_Display',sans-serif] text-3xl font-bold text-[#141D1A]">
+              Frequently Asked Questions
+            </h2>
+            <p className="text-sm text-[#4B5954] mt-1">
+              Architecture and operational details for security and engineering teams.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            {faqs.map((faq, idx) => {
+              const isOpen = openFaq === idx;
+              return (
+                <div
+                  key={idx}
+                  className="bg-white border border-[#D5DFDA] rounded-lg overflow-hidden transition-all"
+                >
+                  <button
+                    onClick={() => setOpenFaq(isOpen ? -1 : idx)}
+                    className="w-full px-5 py-4 text-left flex items-center justify-between font-semibold text-sm text-[#141D1A] hover:bg-slate-50 transition-colors"
+                  >
+                    <span>{faq.q}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-[#4B5954] transition-transform ${
+                        isOpen ? 'rotate-180 text-[#0F5E4B]' : ''
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-5 pb-4 pt-1 text-xs text-[#4B5954] leading-relaxed border-t border-[#D5DFDA]/60">
+                      {faq.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Closing Call to Action */}
+        <section id="cta" className="max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 pb-20">
+          <div className="bg-[#E6F4F0]/70 border border-[#0F5E4B]/20 rounded-xl p-8 sm:p-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
+            <div className="flex flex-col gap-2 max-w-xl">
+              <h2 className="font-['Wix_Madefor_Display',sans-serif] text-2xl sm:text-3xl font-bold text-[#141D1A] tracking-tight">
+                Secure your signups today
+              </h2>
+              <p className="text-base text-[#4B5954]">
+                Integrate with our REST API and inspect every flagged registration in one workspace.
+              </p>
+            </div>
+
+            <form onSubmit={handleWaitlistSubmit} className="flex flex-wrap items-center gap-3 w-full md:w-auto">
+              <input
+                type="email"
+                value={waitlistEmail}
+                onChange={(e) => setWaitlistEmail(e.target.value)}
+                placeholder="founder@company.com"
+                aria-label="Work email"
+                required
+                className="px-4 py-2.5 rounded-md bg-white border border-[#D5DFDA] text-[#141D1A] placeholder:text-[#4B5954]/60 text-sm focus:border-[#0F5E4B] focus:ring-2 focus:ring-[#0F5E4B]/20 focus:outline-none min-w-[240px]"
+              />
+              <button
+                type="submit"
+                disabled={waitlistStatus === 'loading'}
+                className="group inline-flex items-center justify-center gap-1.5 px-5 py-2.5 rounded-md bg-[#0F5E4B] text-white shadow-[0_1px_2px_rgba(15,94,75,0.28),inset_0_1px_0_rgba(255,255,255,0.18)] hover:bg-[#004536] hover:-translate-y-px active:translate-y-0 active:scale-[0.98] font-medium text-sm transition-all whitespace-nowrap"
+              >
+                <span>{waitlistStatus === 'loading' ? 'Submitting...' : 'Get Started'}</span>
+                <ArrowRight className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
+              </button>
+            </form>
+          </div>
+          {waitlistMsg && (
+            <p
+              className={`text-center mt-3 text-xs font-medium ${
+                waitlistStatus === 'success' ? 'text-emerald-700' : 'text-rose-600'
+              }`}
+            >
+              {waitlistMsg}
+            </p>
+          )}
+        </section>
+      </main>
 
       {/* Footer */}
-      <footer className="bg-surface-container-highest border-t border-border-subtle py-16 px-margin-desktop max-w-container-max mx-auto flex flex-col gap-12 w-full reveal">
-        <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-8">
-          <div className="text-headline-sm font-headline-sm font-bold text-[#0f172a]">
-            STRAVOTECH
+      <footer className="border-t border-[#D5DFDA] bg-white">
+        <div className="max-w-[1180px] mx-auto px-4 sm:px-6 lg:px-8 py-12 grid grid-cols-1 md:grid-cols-4 gap-8">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <span className="w-7 h-7 rounded-md bg-[#0F5E4B] text-white flex items-center justify-center">
+                <Shield className="w-4 h-4" />
+              </span>
+              <span className="font-['Wix_Madefor_Display',sans-serif] font-bold text-base text-[#141D1A]">
+                Stravotech
+              </span>
+            </div>
+            <p className="text-xs text-[#4B5954]">
+              © {new Date().getFullYear()} Stravotech Inc. All rights reserved.
+            </p>
           </div>
-          <div className="flex flex-wrap gap-6">
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors focus:ring-2 focus:ring-secondary hover:no-underline" href="#">Privacy Policy</a>
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors focus:ring-2 focus:ring-secondary hover:no-underline" href="#">Terms of Service</a>
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors focus:ring-2 focus:ring-secondary hover:no-underline" href="#">Security Documentation</a>
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors focus:ring-2 focus:ring-secondary hover:no-underline" href="#">Status</a>
-            <a className="font-label-caps text-label-caps text-on-surface-variant hover:text-[#3B82F6] transition-colors focus:ring-2 focus:ring-secondary hover:no-underline" href="#">Contact Support</a>
+
+          <div className="flex flex-col gap-2">
+            <h3 className="font-semibold text-xs text-[#141D1A] uppercase tracking-wider">Product</h3>
+            <a href="#workflow" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              API Reference
+            </a>
+            <a href="#product" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              Signal Intelligence
+            </a>
+            <a href="#decision-routing" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              Decision Policy
+            </a>
           </div>
-        </div>
-        <div className="font-body-md text-body-md text-on-surface-variant border-t border-border-subtle pt-8 text-center md:text-left">
-          © 2026 STRAVOTECH. All rights reserved. Built for high-stakes AI founders.
+
+          <div className="flex flex-col gap-2">
+            <h3 className="font-semibold text-xs text-[#141D1A] uppercase tracking-wider">Security</h3>
+            <a href="#workflow" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              Developer Docs
+            </a>
+            <a href="#product" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              IP Intelligence
+            </a>
+            <Link to="/login" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              Admin Panel
+            </Link>
+          </div>
+
+          <div className="flex flex-col gap-2">
+            <h3 className="font-semibold text-xs text-[#141D1A] uppercase tracking-wider">Platform</h3>
+            <Link to="/dashboard" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              Dashboard
+            </Link>
+            <Link to="/login" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              Sign In
+            </Link>
+            <a href="#cta" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
+              Request Early Access
+            </a>
+          </div>
         </div>
       </footer>
-
     </div>
   );
 }

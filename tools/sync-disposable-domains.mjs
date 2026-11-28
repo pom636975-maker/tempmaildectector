@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { createAdminClient } from '@insforge/sdk';
 
-const INSFORGE_URL = process.env.INSFORGE_URL || 'https://hp7mm277.us-east.insforge.app';
+const INSFORGE_URL = process.env.INSFORGE_URL || 'https://jt43axbv.us-east.insforge.app';
 const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY || '';
 
 const sources = [

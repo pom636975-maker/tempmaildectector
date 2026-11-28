@@ -1,5 +1,11 @@
 .env
 .env.*
+.mcp.json
+scripts/
+security-audit/
+ADMIN_AUTHORIZATION_DIAGNOSIS.md
+ADMIN_FLOW_VERIFICATION.md
+docs/
 
 # Logs
 logs

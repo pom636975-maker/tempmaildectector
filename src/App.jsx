@@ -72,6 +72,8 @@ export default function App() {
             <Route path="alerts" element={<Alerts />} />
             <Route path="blocklist" element={<Blocklist />} />
             <Route path="risk-simulator" element={<RiskSimulator />} />
+            <Route path="investigation" element={<RiskSimulator />} />
+            <Route path="investigation/:id" element={<RiskSimulator />} />
             <Route path="review-queue" element={<ReviewQueue />} />
             <Route path="projects" element={<Projects />} />
             <Route path="funnel-protection" element={<FunnelProtection />} />

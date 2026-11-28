@@ -1,11 +1,13 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
+import nodeDns from 'node:dns';
+try { nodeDns.setDefaultResultOrder('ipv4first'); } catch {}
 import { URL } from 'node:url';
 import { createAdminClient, createClient } from '@insforge/sdk';
 
 const PORT = Number(process.env.PORT || 8787);
-const INSFORGE_URL = process.env.INSFORGE_URL || 'https://hp7mm277.us-east.insforge.app';
+const INSFORGE_URL = process.env.INSFORGE_URL || 'https://jt43axbv.us-east.insforge.app';
 const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY || process.env.API_KEY || '';
 const INSFORGE_ANON_KEY = process.env.INSFORGE_ANON_KEY || process.env.ANON_KEY || '';
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
@@ -22,7 +24,7 @@ const defaultAllowedOrigins = [
   'http://localhost:5500',
 ];
 const securityHeaders = {
-  'Content-Security-Policy': "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://vercel.live; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://stravotech.in https://www.stravotech.in https://hp7mm277.us-east.insforge.app https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://vitals.vercel-insights.com https://vercel.live wss://*.insforge.app; frame-src 'self' https://accounts.google.com; manifest-src 'self'; media-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests",
+  'Content-Security-Policy': "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://vercel.live; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://stravotech.in https://www.stravotech.in https://jt43axbv.us-east.insforge.app https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://vitals.vercel-insights.com https://vercel.live wss://*.insforge.app; frame-src 'self' https://accounts.google.com; manifest-src 'self'; media-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests",
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -38,14 +40,17 @@ if (!INSFORGE_API_KEY) {
 }
 
 const admin = createAdminClient({ baseUrl: INSFORGE_URL, apiKey: INSFORGE_API_KEY || 'missing' });
-const publicClient = createClient({ baseUrl: INSFORGE_URL, anonKey: INSFORGE_ANON_KEY });
+const publicClient = createClient({ baseUrl: INSFORGE_URL, anonKey: INSFORGE_ANON_KEY, isServerMode: true });
 
 const freeProviders = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com'];
 const trustedConsumerProviders = new Set(freeProviders);
 const protectedAreas = ['ai_credits', 'crm', 'email_list', 'analytics'];
 const mxCache = new Map();
 const lookupCache = new Map();
-const LOOKUP_CACHE_MS = 5 * 60 * 1000;
+const profileCache = new Map();
+const userContextCache = new Map();
+const LOOKUP_CACHE_MS = 10 * 60 * 1000;
+const PROFILE_CACHE_MS = 10 * 60 * 1000;
 
 let cachedGlobalSettings = null;
 let settingsCacheExpiresAt = 0;
@@ -58,7 +63,7 @@ async function getGlobalSettings() {
     const { data, error } = await (await table('global_settings')).select('*').eq('id', 'default').maybeSingle();
     if (!error && data) {
       cachedGlobalSettings = data;
-      settingsCacheExpiresAt = Date.now() + 10000; // Cache for 10 seconds
+      settingsCacheExpiresAt = Date.now() + 60000; // Cache for 60 seconds
       return data;
     }
   } catch (e) {
@@ -201,6 +206,10 @@ function domainCandidates(domain) {
 }
 
 async function hasDomainRow(tableName, domain, column = 'domain') {
+  if (!domain) return false;
+  if (tableName === 'disposable_domains' && trustedConsumerProviders.has(domain)) {
+    return false;
+  }
   const cacheKey = `${tableName}:${column}:${domain}`;
   const cached = lookupCache.get(cacheKey);
   if (cached && cached.expiresAt > Date.now()) return cached.value;
@@ -655,10 +664,23 @@ function sendError(res, error) {
 async function requireUser(req) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!token) throw apiError('AUTH_REQUIRED', 'Authentication required', 401);
-  const client = createClient({ baseUrl: INSFORGE_URL, anonKey: INSFORGE_ANON_KEY });
+  const client = createClient({ baseUrl: INSFORGE_URL, anonKey: INSFORGE_ANON_KEY, isServerMode: true });
   client.setAccessToken(token);
   const { data, error } = await client.auth.getCurrentUser();
-  const currentUser = authUserFrom(data);
+  let currentUser = authUserFrom(data);
+  if (!currentUser) {
+    try {
+      const res = await fetch(`${INSFORGE_URL}/api/auth/sessions/current`, {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      if (res.ok) {
+        const json = await res.json();
+        currentUser = authUserFrom(json);
+      }
+    } catch (e) {
+      console.warn('Fallback session fetch failed:', e);
+    }
+  }
   if (!currentUser) {
     console.warn('Unable to resolve authenticated user', { sdkError: error?.message || error?.error || '' });
     throw apiError('AUTH_REQUIRED', 'Authentication required', 401);
@@ -675,6 +697,10 @@ async function requireUser(req) {
 }
 
 async function upsertProfile(user) {
+  const cached = profileCache.get(user.id);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.profile;
+  }
   const providers = Array.isArray(user.providers) ? user.providers : [];
   const providerVerified = providers.some((provider) => {
     const value = typeof provider === 'string' ? provider : provider?.provider || provider?.name || provider?.id || '';
@@ -692,21 +718,20 @@ async function upsertProfile(user) {
     account_status: 'active',
   };
   try {
-    // First, fetch existing profile to preserve is_admin and other protected fields
-    const { data: existing, error: fetchError } = await (await table('profiles')).select('is_admin').eq('id', user.id).maybeSingle();
-    if (fetchError) {
-      console.warn('[upsertProfile] fetch error:', fetchError.message);
+    // Check existing profile first
+    const { data: existing, error: fetchError } = await (await table('profiles')).select('*').eq('id', user.id).maybeSingle();
+    if (!fetchError && existing) {
+      const merged = { ...fullProfile, ...existing };
+      profileCache.set(user.id, { profile: merged, expiresAt: Date.now() + PROFILE_CACHE_MS });
+      return merged;
     }
-    const existingIsAdmin = existing?.is_admin;
-    console.log('[upsertProfile DEBUG] user.id:', user.id, 'email:', user.email, 'existingIsAdmin:', existingIsAdmin);
 
-    // Include is_admin in upsert payload to prevent default (false) from overwriting true
     const upsertPayload = {
       ...dbProfile,
-      is_admin: existingIsAdmin ?? false,
+      is_admin: existing?.is_admin ?? false,
     };
 
-    const fallbackProfile = { ...fullProfile, is_admin: existingIsAdmin ?? false };
+    const fallbackProfile = { ...fullProfile, is_admin: existing?.is_admin ?? false };
 
     const { data, error } = await (await table('profiles')).upsert(upsertPayload).select();
     if (error) {
@@ -715,8 +740,9 @@ async function upsertProfile(user) {
     }
 
     const profile = data?.[0] || {};
-    console.log('[upsertProfile DEBUG] final profile.is_admin:', profile.is_admin);
-    return { ...fullProfile, ...profile };
+    const finalProfile = { ...fullProfile, ...profile };
+    profileCache.set(user.id, { profile: finalProfile, expiresAt: Date.now() + PROFILE_CACHE_MS });
+    return finalProfile;
   } catch (err) {
     console.warn('[upsertProfile] error:', err.message);
     return fullProfile;
@@ -726,6 +752,11 @@ async function upsertProfile(user) {
 async function ensureUserContext(user) {
   if (INSFORGE_API_KEY === 'missing' || !INSFORGE_API_KEY) {
     return { user, workspace: { id: 'ws_test', name: 'Test Workspace' }, project: { id: 'proj_test', workspace_id: 'ws_test' } };
+  }
+
+  const cachedContext = userContextCache.get(user.id);
+  if (cachedContext && cachedContext.expiresAt > Date.now()) {
+    return cachedContext.context;
   }
 
   const workspaceQuery = await (await table('workspaces')).select('*').eq('owner_id', user.id);
@@ -776,7 +807,9 @@ async function ensureUserContext(user) {
     await createDefaultProjectData(project.id);
   }
 
-  return { user, workspace, project };
+  const context = { user, workspace, project };
+  userContextCache.set(user.id, { context, expiresAt: Date.now() + PROFILE_CACHE_MS });
+  return context;
 }
 
 function apiKeyResponse(row, rawKey = '') {
@@ -1153,25 +1186,42 @@ export async function router(req, res) {
       const { email, password, fullName } = body;
       const result = await scoreSignup({ email, ip: getClientIp(req), userAgent: req.headers['user-agent'], deviceId: body.deviceId }, true);
       const parsed = parseEmail(email);
-      await (await table('internal_signup_attempts')).insert([{
-        id: id('isa'),
-        email: parsed.email,
-        email_domain: parsed.domain,
-        ip_address: getClientIp(req),
-        user_agent: req.headers['user-agent'] || '',
-        risk_score: result.riskScore,
-        action: result.action,
-        reasons: result.reasons,
-      }]);
-      if (result.action === 'BLOCK') return send(res, 400, { message: 'Temporary email addresses are not allowed. Please use a real work email to access STRAVOTECH.' });
-      if (result.action === 'REVIEW') return send(res, 202, { message: 'We need to review this signup before enabling dashboard access.', action: 'REVIEW' });
+      
+      const logPromise = (async () => {
+        try {
+          await (await table('internal_signup_attempts')).insert([{
+            id: id('isa'),
+            email: parsed.email,
+            email_domain: parsed.domain,
+            ip_address: getClientIp(req),
+            user_agent: req.headers['user-agent'] || '',
+            risk_score: result.riskScore,
+            action: result.action,
+            reasons: result.reasons,
+          }]);
+        } catch (e) {
+          console.warn('[signup] Log attempt error:', e.message);
+        }
+      })();
 
-      const { data, error } = await publicClient.auth.signUp({ email, password, name: fullName, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` });
+      if (result.action === 'BLOCK') {
+        await logPromise;
+        return send(res, 400, { message: 'Temporary email addresses are not allowed. Please use a real work email to access STRAVOTECH.' });
+      }
+      if (result.action === 'REVIEW') {
+        await logPromise;
+        return send(res, 202, { message: 'We need to review this signup before enabling dashboard access.', action: 'REVIEW' });
+      }
+
+      const [{ data, error }] = await Promise.all([
+        publicClient.auth.signUp({ email, password, name: fullName, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` }),
+        logPromise
+      ]);
       if (error) throw Object.assign(new Error(error.message), { status: error.statusCode || 400 });
       const signedUpUser = authUserFrom(data);
       if (signedUpUser) {
         const profile = await upsertProfile(signedUpUser);
-        await ensureUserContext(profile);
+        ensureUserContext(profile).catch((e) => console.warn('[signup] ensureUserContext background error:', e.message));
       }
       return send(res, 201, {
         email: parsed.email,
@@ -1209,10 +1259,43 @@ export async function router(req, res) {
       if (INSFORGE_API_KEY === 'missing' || !INSFORGE_API_KEY) {
         throw apiError('CONFIG_ERROR', 'Authentication service is not properly configured.', 500);
       }
-      const result = await publicClient.auth.signInWithPassword(body);
+      let result;
+      try {
+        result = await publicClient.auth.signInWithPassword(body);
+        if (result?.error && /network|fetch|timeout/i.test(result.error.message || '')) {
+          console.warn('[auth/login] Retrying signInWithPassword after transient network error...');
+          await new Promise((r) => setTimeout(r, 400));
+          result = await publicClient.auth.signInWithPassword(body);
+        }
+      } catch (sdkErr) {
+        const msg = sdkErr?.message || '';
+        if (/network|fetch|timeout/i.test(msg)) {
+          try {
+            console.warn('[auth/login] Retrying signInWithPassword after thrown network error...');
+            await new Promise((r) => setTimeout(r, 400));
+            result = await publicClient.auth.signInWithPassword(body);
+          } catch (retryErr) {
+            throw Object.assign(new Error('Login failed. Please try again.'), { status: retryErr?.status || retryErr?.statusCode || 500 });
+          }
+        } else {
+          const isInvalidCreds = /invalid.*(credential|login|password)|unauthorized/i.test(msg);
+          if (isInvalidCreds) {
+            throw Object.assign(new Error('Invalid email or password.'), { status: 401 });
+          }
+          const isUpstreamDown = /service.*unavailable|503|temporarily/i.test(msg);
+          if (isUpstreamDown) {
+            throw apiError('SERVICE_UNAVAILABLE', 'Authentication service is temporarily unavailable. Please try again.', 503);
+          }
+          throw Object.assign(new Error('Login failed. Please try again.'), { status: sdkErr?.status || sdkErr?.statusCode || 500 });
+        }
+      }
       const data = result.data;
       const error = result.error;
-      if (error) throw Object.assign(new Error(error.message), { status: error.statusCode || 401 });
+      if (error) {
+        const errMsg = error.message || '';
+        const isInvalidCreds = /invalid.*(credential|login|password)|unauthorized/i.test(errMsg);
+        throw Object.assign(new Error(isInvalidCreds ? 'Invalid email or password.' : errMsg), { status: error.statusCode || (isInvalidCreds ? 401 : 400) });
+      }
       const signedInUser = authUserFrom(data);
       if (!signedInUser) throw Object.assign(new Error('Could not read signed-in user from InsForge.'), { status: 502 });
       const profile = await upsertProfile(signedInUser);

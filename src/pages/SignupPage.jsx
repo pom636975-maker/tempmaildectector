@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useNavigate, Link } from 'react-router-dom';
+import { Shield, ArrowRight } from 'lucide-react';
 
 export default function SignupPage() {
   const { signup, verifyEmail, resendVerification } = useAuth();
@@ -11,7 +12,6 @@ export default function SignupPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [deviceId] = useState(() => {
-    // Generate a simple device ID if not present
     let id = localStorage.getItem('stravo_device_id');
     if (!id) {
       id = 'dev_' + Math.random().toString(36).substring(2, 15);
@@ -21,15 +21,12 @@ export default function SignupPage() {
   });
 
   // State management
-  const [step, setStep] = useState('signup'); // 'signup' or 'verification'
+  const [step, setStep] = useState('signup'); // 'signup', 'verification', 'review_held'
   const [otp, setOtp] = useState('');
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
-
-  // Constants
-  const isFormValid = fullName.trim() && email.trim() && password.length >= 8;
 
   const handleSignupSubmit = async (e) => {
     e.preventDefault();
@@ -42,7 +39,7 @@ export default function SignupPage() {
         email,
         password,
         fullName,
-        deviceId
+        deviceId,
       });
 
       if (response?.needsVerification) {
@@ -52,7 +49,6 @@ export default function SignupPage() {
         setStep('review_held');
         setMessage(response.message || 'We need to review this signup before enabling dashboard access.');
       } else {
-        // Direct success (if verification is disabled on API, though default flow needs email verification)
         setMessage('Signup successful. Redirecting to login...');
         setTimeout(() => navigate('/login'), 2000);
       }
@@ -89,244 +85,187 @@ export default function SignupPage() {
 
     try {
       const response = await resendVerification(email);
-      setMessage(response?.message || 'Verification code sent again.');
+      setMessage(response.message || 'A new verification code has been sent.');
     } catch (err) {
-      setError(err.message || 'Failed to resend code. Please try again.');
+      setError(err.message || 'Failed to resend verification code.');
     } finally {
       setResending(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row overflow-hidden bg-brand-warm text-[#101828] antialiased">
-
-      {/* Styles local to the signup page */}
-      <style dangerouslySetInnerHTML={{__html: `
-        .glass-panel {
-          background: rgba(255, 255, 255, 0.8);
-          backdrop-filter: blur(12px);
-          border: 1px solid #E4DDD2;
-        }
-        .dot-matrix {
-          background-image: radial-gradient(#E4DDD2 1px, transparent 1px);
-          background-size: 24px 24px;
-        }
-        .inner-glow {
-          box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1);
-        }
-      `}} />
-
-      {/* Left Panel: Product Storytelling (Desktop Only) */}
-      <section className="hidden md:flex flex-col w-7/12 bg-brand-warm relative overflow-hidden border-r border-login-outline-variant/30 px-margin-desktop py-12 justify-center">
-        <div className="absolute inset-0 z-0 opacity-40 dot-matrix"></div>
-        <div className="absolute top-[-10%] right-[-10%] w-[600px] h-[600px] bg-login-primary/5 rounded-full blur-[100px]"></div>
-        <div className="absolute bottom-[-5%] left-[-5%] w-[400px] h-[400px] bg-login-tertiary-container/5 rounded-full blur-[80px]"></div>
-
-        <div className="relative z-10 max-w-xl mx-auto w-full">
-          <div className="mb-12">
-            <Link to="/" className="font-headline-md text-headline-md font-bold tracking-tighter text-[#101828] uppercase hover:no-underline">
-              STRAVOTECH
-            </Link>
-          </div>
-
-          <h1 className="font-headline-lg text-headline-lg mb-4 text-brand-navy">Protect your product from bots and junk signups.</h1>
-          <p className="font-body-lg text-body-lg text-login-on-surface-variant mb-12">Monitor visitor activity block disposable emails, prevent VPN abuse, and safeguard your conversion metrics in real-time.</p>
-
-          <div className="glass-panel p-panel-padding rounded-xl shadow-sm border-login-outline-variant">
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-login-primary">verified</span>
-                <div>
-                  <h4 className="font-bold text-brand-navy">Real-time disposable email checks</h4>
-                  <p className="text-sm text-login-outline">Instantly reject short-lived temp mailboxes.</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-login-primary">security</span>
-                <div>
-                  <h4 className="font-bold text-brand-navy">Advanced device fingerprinting</h4>
-                  <p className="text-sm text-login-outline">Identify multiple signup attempts from the same device.</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-3">
-                <span className="material-symbols-outlined text-login-primary">speed</span>
-                <div>
-                  <h4 className="font-bold text-brand-navy">Velocity rate controls</h4>
-                  <p className="text-sm text-login-outline">Stop malicious scripted credential-stuffing campaigns.</p>
-                </div>
-              </div>
-            </div>
-          </div>
+    <main className="min-h-screen flex flex-col items-center justify-center px-4 sm:px-6 py-12 bg-[#F7FAF7] text-[#141D1A] font-['Instrument_Sans',sans-serif] antialiased">
+      <div className="w-full max-w-[460px] flex flex-col gap-6">
+        {/* Header Logo */}
+        <div className="flex items-center justify-center">
+          <Link
+            to="/"
+            className="inline-flex items-center gap-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5E4B] rounded-md px-1 py-1"
+          >
+            <span className="w-9 h-9 rounded-md bg-[#0F5E4B] text-white flex items-center justify-center shadow-[0_1px_2px_rgba(15,94,75,0.28)]">
+              <Shield className="w-5 h-5" />
+            </span>
+            <span className="font-['Wix_Madefor_Display',sans-serif] font-bold text-lg text-[#141D1A]">
+              Stravotech
+            </span>
+          </Link>
         </div>
-      </section>
 
-      {/* Right Panel: Signup Forms */}
-      <main className="flex-1 bg-white flex flex-col items-center justify-center px-margin-mobile md:px-24 py-12">
-        <div className="w-full max-w-md space-y-8">
-
-          {/* Header */}
-          <div className="flex flex-col items-center md:items-start text-center md:text-left">
-            <div className="mb-12 md:hidden">
-              <Link to="/" className="font-headline-md text-headline-md font-bold tracking-tighter text-[#101828] uppercase hover:no-underline">
-                STRAVOTECH
-              </Link>
-            </div>
-            <div className="mb-4 inline-flex items-center gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-bold text-blue-700">
-              <span className="h-2 w-2 rounded-full bg-blue-500" /> CLOSED BETA
-            </div>
-            <h2 className="font-headline-lg text-headline-lg text-brand-navy mb-2">
-              {step === 'signup' && 'Create your account'}
-              {step === 'verification' && 'Verify your email'}
-              {step === 'review_held' && 'Signup Received'}
-            </h2>
-            <p className="font-body-md text-body-md text-login-outline">
-              {step === 'signup' && 'Register now to secure your SaaS conversion logs.'}
-              {step === 'verification' && `We sent a security code to matches on ${email}.`}
-              {step === 'review_held' && 'Your details are under beta review.'}
+        {/* Card */}
+        <section className="bg-white border border-[#D5DFDA] rounded-lg p-8 flex flex-col gap-6 shadow-[0_8px_24px_rgba(20,29,26,0.05)]">
+          <header className="flex flex-col gap-1 text-center">
+            <h1 className="font-['Wix_Madefor_Display',sans-serif] text-2xl font-bold text-[#141D1A]">
+              {step === 'verification'
+                ? 'Verify your email'
+                : step === 'review_held'
+                ? 'Verification under review'
+                : 'Create your Stravotech account'}
+            </h1>
+            <p className="text-sm text-[#4B5954]">
+              {step === 'verification'
+                ? `Enter the 6-digit code sent to ${email}`
+                : step === 'review_held'
+                ? 'Your registration has been queued for human inspection.'
+                : 'Start protecting your signups with real-time email, IP, and domain intelligence.'}
             </p>
-          </div>
+          </header>
 
           {error && (
-            <div className="bg-login-error-container/30 border border-login-error/15 rounded-lg p-3 text-sm text-login-error">
+            <div className="p-3 rounded-md bg-[#FCECEB] border border-[#BA1A1A]/20 text-[#BA1A1A] text-xs">
               {error}
             </div>
           )}
 
           {message && (
-            <div className="bg-blue-50 border border-blue-200 rounded-lg p-3 text-sm text-blue-700">
+            <div className="p-3 rounded-md bg-[#E7F6EE] border border-[#1B7A4B]/20 text-[#1B7A4B] text-xs">
               {message}
             </div>
           )}
 
-          {/* STEP 1: Signup form */}
           {step === 'signup' && (
-            <form onSubmit={handleSignupSubmit} className="space-y-6">
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="font-label-caps text-label-caps text-login-on-surface-variant" htmlFor="fullName">FULL NAME</label>
-                  <input
-                    className="w-full h-12 bg-white border border-login-outline-variant px-4 rounded-lg focus:ring-2 focus:ring-login-primary focus:border-login-primary transition-all outline-none text-body-md placeholder:text-login-outline/50 shadow-sm"
-                    id="fullName"
-                    name="fullName"
-                    placeholder="Jane Doe"
-                    required
-                    type="text"
-                    value={fullName}
-                    onChange={e => setFullName(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="font-label-caps text-label-caps text-login-on-surface-variant" htmlFor="email">EMAIL ADDRESS</label>
-                  <input
-                    className="w-full h-12 bg-white border border-login-outline-variant px-4 rounded-lg focus:ring-2 focus:ring-login-primary focus:border-login-primary transition-all outline-none text-body-md placeholder:text-login-outline/50 shadow-sm"
-                    id="email"
-                    name="email"
-                    placeholder="name@company.com"
-                    required
-                    type="email"
-                    value={email}
-                    onChange={e => setEmail(e.target.value)}
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="font-label-caps text-label-caps text-login-on-surface-variant" htmlFor="password">PASSWORD</label>
-                  <input
-                    className="w-full h-12 bg-white border border-login-outline-variant px-4 rounded-lg focus:ring-2 focus:ring-login-primary focus:border-login-primary transition-all outline-none text-body-md placeholder:text-login-outline/50 shadow-sm"
-                    id="password"
-                    name="password"
-                    placeholder="••••••••"
-                    required
-                    type="password"
-                    minLength={8}
-                    maxLength={72}
-                    value={password}
-                    onChange={e => setPassword(e.target.value)}
-                  />
-                  <p className="text-xs text-login-outline">At least 8 characters</p>
-                </div>
-              </div>
+            <form onSubmit={handleSignupSubmit} className="flex flex-col gap-4">
+              <label className="flex flex-col gap-1 w-full">
+                <span className="text-xs font-semibold text-[#141D1A]">Full name</span>
+                <input
+                  type="text"
+                  required
+                  placeholder="Marcus Chen"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  autoComplete="name"
+                  className="w-full px-3.5 py-2.5 rounded-md bg-white border border-[#D5DFDA] text-[#141D1A] placeholder:text-[#4B5954]/60 text-sm focus:border-[#0F5E4B] focus:ring-2 focus:ring-[#0F5E4B]/20 focus:outline-none transition-colors"
+                />
+              </label>
+
+              <label className="flex flex-col gap-1 w-full">
+                <span className="text-xs font-semibold text-[#141D1A]">Work email</span>
+                <input
+                  type="email"
+                  required
+                  placeholder="you@company.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
+                  className="w-full px-3.5 py-2.5 rounded-md bg-white border border-[#D5DFDA] text-[#141D1A] placeholder:text-[#4B5954]/60 text-sm focus:border-[#0F5E4B] focus:ring-2 focus:ring-[#0F5E4B]/20 focus:outline-none transition-colors"
+                />
+                <span className="text-[11px] text-[#4B5954] mt-0.5">
+                  We’ll send a verification link to set up your organization workspace.
+                </span>
+              </label>
+
+              <label className="flex flex-col gap-1 w-full">
+                <span className="text-xs font-semibold text-[#141D1A]">Password</span>
+                <input
+                  type="password"
+                  required
+                  placeholder="At least 8 characters"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete="new-password"
+                  className="w-full px-3.5 py-2.5 rounded-md bg-white border border-[#D5DFDA] text-[#141D1A] placeholder:text-[#4B5954]/60 text-sm focus:border-[#0F5E4B] focus:ring-2 focus:ring-[#0F5E4B]/20 focus:outline-none transition-colors"
+                />
+              </label>
 
               <button
-                className="w-full h-12 bg-login-primary text-white font-headline-md text-body-lg rounded-lg shadow-lg shadow-login-primary/20 hover:bg-login-primary-container active:scale-[0.98] transition-all flex items-center justify-center inner-glow disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 type="submit"
-                disabled={loading || !isFormValid}
+                disabled={loading}
+                className="w-full mt-2 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md bg-[#0F5E4B] text-white shadow-[0_1px_2px_rgba(15,94,75,0.25),inset_0_1px_0_rgba(255,255,255,0.16)] hover:bg-[#004536] hover:-translate-y-px active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5E4B] focus-visible:ring-offset-2 transition-all font-medium text-sm disabled:opacity-60"
               >
-                {loading ? 'Submitting...' : 'Sign Up'}
+                <span>{loading ? 'Creating account...' : 'Create Account'}</span>
+                <ArrowRight className="w-4 h-4" />
               </button>
             </form>
           )}
 
-          {/* STEP 2: Email Verification form */}
           {step === 'verification' && (
-            <form onSubmit={handleVerifySubmit} className="space-y-6">
-              <div className="space-y-4">
-                <div className="space-y-1.5">
-                  <label className="font-label-caps text-label-caps text-login-on-surface-variant" htmlFor="otp">ONE-TIME PASSCODE</label>
-                  <input
-                    className="w-full h-12 bg-white border border-login-outline-variant px-4 rounded-lg focus:ring-2 focus:ring-login-primary focus:border-login-primary transition-all outline-none text-center text-xl font-bold tracking-widest placeholder:text-login-outline/30 shadow-sm"
-                    id="otp"
-                    name="otp"
-                    placeholder="000000"
-                    required
-                    type="text"
-                    maxLength={6}
-                    pattern="[0-9]{6}"
-                    value={otp}
-                    onChange={e => setOtp(e.target.value.replace(/[^0-9]/g, ''))}
-                  />
-                </div>
-              </div>
+            <form onSubmit={handleVerifySubmit} className="flex flex-col gap-4">
+              <label className="flex flex-col gap-1 w-full">
+                <span className="text-xs font-semibold text-[#141D1A]">Verification code</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={6}
+                  placeholder="123456"
+                  value={otp}
+                  onChange={(e) => setOtp(e.target.value)}
+                  className="w-full px-3.5 py-2.5 rounded-md bg-white border border-[#D5DFDA] text-center font-['Spline_Sans_Mono',monospace] text-lg tracking-widest text-[#141D1A] focus:border-[#0F5E4B] focus:outline-none"
+                />
+              </label>
 
-              <div className="flex gap-4">
+              <button
+                type="submit"
+                disabled={loading || otp.length < 4}
+                className="w-full mt-2 py-2.5 rounded-md bg-[#0F5E4B] text-white font-medium text-sm hover:bg-[#004536] disabled:opacity-60 transition-colors"
+              >
+                {loading ? 'Verifying...' : 'Confirm Email'}
+              </button>
+
+              <div className="flex items-center justify-between text-xs text-[#4B5954] pt-2">
+                <span>Didn't receive the code?</span>
                 <button
-                  className="flex-1 h-12 bg-login-primary text-white font-headline-md text-body-lg rounded-lg shadow-lg shadow-login-primary/20 hover:bg-login-primary-container active:scale-[0.98] transition-all flex items-center justify-center inner-glow disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-                  type="submit"
-                  disabled={loading || otp.length !== 6}
-                >
-                  {loading ? 'Verifying...' : 'Verify OTP'}
-                </button>
-                <button
-                  className="h-12 px-4 border border-login-outline-variant hover:bg-login-surface-container rounded-lg font-bold text-sm text-login-outline disabled:opacity-50"
                   type="button"
                   onClick={handleResendOtp}
                   disabled={resending}
+                  className="text-[#0F5E4B] font-medium hover:underline disabled:opacity-50"
                 >
-                  {resending ? 'Resending...' : 'Resend'}
+                  {resending ? 'Sending...' : 'Resend code'}
                 </button>
               </div>
             </form>
           )}
 
-          {/* HELD STATE: Early Access / Review Notice */}
           {step === 'review_held' && (
-            <div className="space-y-6 text-center md:text-left bg-blue-50/50 p-6 rounded-xl border border-blue-100">
-              <span className="material-symbols-outlined text-login-primary text-4xl">hourglass_empty</span>
-              <p className="text-body-md text-brand-navy">
-                Thank you for applying to the STRAVOTECH closed beta. Due to high demand and active spam prevention, your registration requires manual verification.
+            <div className="flex flex-col gap-4 text-center py-4">
+              <p className="text-sm text-[#4B5954]">
+                Our risk engine flagged high velocity or a proxy network during signup. A team member will inspect your domain within 24 hours.
               </p>
-              <p className="text-sm text-login-outline">
-                We will email you at <strong>{email}</strong> once your account has been reviewed.
-              </p>
-              <button
-                onClick={() => setStep('signup')}
-                className="inline-block mt-4 text-login-primary font-bold hover:underline"
+              <Link
+                to="/login"
+                className="py-2.5 rounded-md bg-[#0F5E4B] text-white text-sm font-medium hover:bg-[#004536]"
               >
-                ← Back to registration
-              </button>
+                Return to Login
+              </Link>
             </div>
           )}
 
-          <div className="border-t border-login-outline-variant pt-7 text-left space-y-4">
-            <p className="text-sm text-login-outline">
-              Already have an account?{' '}
-              <Link to="/login" className="font-bold text-login-primary hover:underline hover:no-underline">
-                Sign In
-              </Link>
-            </p>
+          <div className="pt-4 border-t border-[#D5DFDA] flex items-center justify-between text-xs">
+            <span className="text-[#4B5954]">Already have an account?</span>
+            <Link
+              to="/login"
+              className="font-medium text-[#0F5E4B] hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5E4B] rounded-xs"
+            >
+              Sign in
+            </Link>
           </div>
+        </section>
 
-        </div>
-      </main>
-    </div>
+        {/* Footer */}
+        <footer className="text-center">
+          <p className="font-['Spline_Sans_Mono',monospace] text-xs text-[#4B5954]">
+            No credit card required · REST API ready in minutes
+          </p>
+        </footer>
+      </div>
+    </main>
   );
 }

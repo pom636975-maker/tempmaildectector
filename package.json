@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "api": "node --env-file=.env server/index.mjs",
-    "dev:full": "concurrently \"node --env-file=.env server/index.mjs\" \"vite\"",
+    "api": "node --dns-result-order=ipv4first --env-file=.env server/index.mjs",
+    "dev:full": "concurrently \"node --dns-result-order=ipv4first --env-file=.env server/index.mjs\" \"vite\"",
     "sync:disposable-domains": "node tools/sync-disposable-domains.mjs",
     "build": "vite build",
     "lint": "eslint .",

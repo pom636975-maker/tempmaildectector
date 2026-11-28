@@ -1,36 +1,45 @@
 import { useState, useEffect } from 'react';
-import { NavLink, Outlet, useNavigate } from 'react-router-dom';
+import { NavLink, Outlet, useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { getPublicConfig } from '../services/api';
+import {
+  Shield,
+  LayoutDashboard,
+  ClipboardCheck,
+  CheckSquare,
+  KeyRound,
+  CreditCard,
+  Settings,
+  ShieldAlert,
+  Search,
+  Bell,
+  LogOut,
+  Menu,
+  X,
+  Sliders,
+  Filter,
+} from 'lucide-react';
 
 const NAV_ITEMS = [
-  { to: '/dashboard',                   label: 'Overview',          end: true, icon: 'dashboard' },
-  { to: '/dashboard/risk-events',       label: 'Risk Events',       icon: 'security' },
-  { to: '/dashboard/api-keys',          label: 'API Keys',          icon: 'key' },
-  { to: '/dashboard/rules',             label: 'Rules',             icon: 'rule' },
-  { to: '/dashboard/analytics',         label: 'Analytics',         icon: 'analytics' },
-  { to: '/dashboard/integrations',      label: 'Integrations',      icon: 'extension' },
-  { to: '/dashboard/blocklist',         label: 'Blocklist',         icon: 'block' },
-  { to: '/dashboard/review-queue',      label: 'Review Queue',      icon: 'rate_review' },
-  { to: '/dashboard/risk-simulator',    label: 'Risk Simulator',    icon: 'science' },
-  { to: '/dashboard/funnel-protection', label: 'Funnel Protection', icon: 'filter_alt' },
-  { to: '/dashboard/projects',          label: 'Projects',          icon: 'folder' },
-  { to: '/dashboard/reports',           label: 'Reports',           icon: 'summarize' },
-  { to: '/dashboard/alerts',            label: 'Alerts',            icon: 'notifications_active' },
+  { to: '/dashboard', label: 'Dashboard', end: true, icon: LayoutDashboard },
+  { to: '/dashboard/risk-events', label: 'Signup activity', icon: ClipboardCheck },
+  { to: '/dashboard/review-queue', label: 'Review queue', badge: '14', icon: CheckSquare },
+  { to: '/dashboard/integrations', label: 'API and integrations', icon: KeyRound },
+  { to: '/dashboard/rules', label: 'Rules & Filters', icon: Filter },
+  { to: '/dashboard/risk-simulator', label: 'Investigation Sandbox', icon: Sliders },
 ];
 
-const BOTTOM_ITEMS = [
-  { to: '/dashboard/billing',  label: 'Billing',      icon: 'credit_card' },
-  { to: '/dashboard/docs',     label: 'Support',      icon: 'help' },
-  { to: '/dashboard/settings', label: 'Settings',     icon: 'settings' },
+const SECONDARY_NAV = [
+  { to: '/dashboard/billing', label: 'Billing and usage', icon: CreditCard },
+  { to: '/dashboard/settings', label: 'Account settings', icon: Settings },
 ];
 
 export default function DashboardLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [search, setSearch] = useState('');
   const [announcement, setAnnouncement] = useState('');
+  const [notifOpen, setNotifOpen] = useState(false);
 
   useEffect(() => {
     getPublicConfig()
@@ -40,164 +49,234 @@ export default function DashboardLayout() {
       .catch((err) => console.error('Failed to load global config:', err));
   }, []);
 
-  const handleLogout = () => { logout(); navigate('/login'); };
+  const handleLogout = () => {
+    logout();
+    navigate('/login');
+  };
+
+  const userInitials = user?.fullName
+    ? user.fullName
+        .split(' ')
+        .map((n) => n[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
+    : user?.email
+    ? user.email.slice(0, 2).toUpperCase()
+    : 'MC';
+
+  const userDisplayName = user?.fullName || (user?.email ? user.email.split('@')[0] : 'Marcus Chen');
+  const userOrgName = user?.organization || 'Acme Corp';
 
   return (
-    <div className="min-h-screen bg-[#FDFCFB] font-body-md text-on-surface">
-
-      <style dangerouslySetInnerHTML={{__html: `
-        .material-symbols-outlined { font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24; }
-        .metric-card-hover:hover { box-shadow: 0px 4px 20px rgba(15,23,42,0.06); }
-        .custom-scrollbar::-webkit-scrollbar { width: 4px; }
-        .custom-scrollbar::-webkit-scrollbar-track { background: transparent; }
-        .custom-scrollbar::-webkit-scrollbar-thumb { background: #E2E8F0; border-radius: 10px; }
-        @keyframes countUp { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-        .animate-count { animation: countUp 0.6s ease-out forwards; }
-        .nav-active {
-          color: #0058be;
-          font-weight: 700;
-          border-right: 2px solid #0058be;
-          background-color: #f4f3f2;
-        }
-        .nav-inactive {
-          color: #45464d;
-        }
-        .nav-inactive:hover {
-          background-color: #f4f3f2;
-        }
-      `}} />
-
-      {/* Mobile overlay */}
+    <div className="min-h-screen flex bg-[#F7FAF7] text-[#141D1A] font-['Instrument_Sans',sans-serif] antialiased">
+      {/* Mobile Drawer Overlay */}
       {mobileOpen && (
         <div
           onClick={() => setMobileOpen(false)}
-          className="fixed inset-0 bg-black/50 z-40 md:hidden"
+          className="fixed inset-0 bg-black/40 z-40 md:hidden"
         />
       )}
 
-      {/* ── Sidebar ── */}
-      <aside className={`fixed left-0 top-0 h-full w-64 bg-surface border-r border-border-subtle flex flex-col py-8 px-4 z-50 transition-transform duration-300 ${mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}`}>
-        {/* Logo */}
-        <div className="mb-10 px-2">
-          <div className="flex items-center gap-3 mb-1">
-            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-              <span className="material-symbols-outlined text-on-primary text-[20px]">security</span>
-            </div>
-            <h1 className="font-headline-sm text-headline-sm font-bold text-primary">STRAVOTECH</h1>
+      {/* Persistent Left Sidebar */}
+      <aside
+        className={`fixed md:sticky top-0 h-screen w-60 shrink-0 bg-white border-r border-[#D5DFDA] flex flex-col justify-between z-50 transition-transform duration-300 ${
+          mobileOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
+        }`}
+      >
+        <div className="p-4 flex flex-col gap-6 overflow-y-auto">
+          {/* Brand Logo Header */}
+          <div className="flex items-center justify-between">
+            <Link
+              to="/"
+              className="flex items-center gap-2.5 px-2 py-1 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F5E4B]"
+            >
+              <span className="w-7 h-7 rounded-md bg-[#0F5E4B] text-white flex items-center justify-center shadow-[0_1px_2px_rgba(15,94,75,0.28)]">
+                <Shield className="w-4 h-4" />
+              </span>
+              <span className="font-['Wix_Madefor_Display',sans-serif] font-bold text-base text-[#141D1A]">
+                Stravotech
+              </span>
+            </Link>
+            <button
+              onClick={() => setMobileOpen(false)}
+              className="md:hidden p-1 text-[#4B5954] hover:text-[#141D1A]"
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
-          <p className="font-label-caps text-[10px] tracking-widest text-on-surface-variant opacity-60 ml-11">FOUNDER SUITE</p>
+
+          {/* Navigation Links */}
+          <nav className="flex flex-col gap-6" aria-label="Main navigation">
+            <div className="flex flex-col gap-1">
+              <span className="font-['Spline_Sans_Mono',monospace] text-[11px] font-semibold text-[#4B5954] uppercase tracking-wider px-2 mb-1">
+                Navigate
+              </span>
+
+              {NAV_ITEMS.map(({ to, label, icon: Icon, badge, end }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center justify-between px-2.5 py-2 rounded-md font-medium text-sm transition-colors ${
+                      isActive
+                        ? 'bg-[#E6F4F0] text-[#004536] border-l-2 border-[#0F5E4B] font-semibold'
+                        : 'text-[#4B5954] hover:bg-[#EFF3F1] hover:text-[#141D1A]'
+                    }`
+                  }
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span>{label}</span>
+                  </span>
+                  {badge && (
+                    <span className="px-2 py-0.5 rounded-full bg-[#FDF4E3] text-[#6E4100] font-['Spline_Sans_Mono',monospace] text-[11px] font-medium">
+                      {badge}
+                    </span>
+                  )}
+                </NavLink>
+              ))}
+            </div>
+
+            <div className="pt-3 border-t border-[#D5DFDA] flex flex-col gap-1">
+              {SECONDARY_NAV.map(({ to, label, icon: Icon }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  onClick={() => setMobileOpen(false)}
+                  className={({ isActive }) =>
+                    `flex items-center gap-2.5 px-2.5 py-2 rounded-md font-medium text-sm transition-colors ${
+                      isActive
+                        ? 'bg-[#E6F4F0] text-[#004536] border-l-2 border-[#0F5E4B] font-semibold'
+                        : 'text-[#4B5954] hover:bg-[#EFF3F1] hover:text-[#141D1A]'
+                    }`
+                  }
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{label}</span>
+                </NavLink>
+              ))}
+
+              <NavLink
+                to="/admin"
+                onClick={() => setMobileOpen(false)}
+                className="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[#4B5954] hover:bg-[#EFF3F1] hover:text-[#141D1A] font-medium text-sm transition-colors"
+              >
+                <ShieldAlert className="w-4 h-4 text-[#0F5E4B]" />
+                <span>Admin panel</span>
+              </NavLink>
+            </div>
+          </nav>
         </div>
 
-        {/* Main Nav */}
-        <nav className="flex-1 space-y-1 custom-scrollbar overflow-y-auto">
-          {NAV_ITEMS.map(({ to, label, icon, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              onClick={() => setMobileOpen(false)}
-              className={({ isActive }) =>
-                `flex items-center gap-3 px-3 py-2.5 rounded-lg transition-colors text-sm ${isActive ? 'nav-active' : 'nav-inactive'}`
-              }
-            >
-              <span className="material-symbols-outlined text-[20px]">{icon}</span>
-              <span className="font-label-caps text-label-caps">{label}</span>
-            </NavLink>
-          ))}
-        </nav>
-
-        {/* Bottom Nav */}
-        <div className="mt-auto space-y-1">
-          {BOTTOM_ITEMS.map(({ to, label, icon }) => (
-            <NavLink
-              key={to}
-              to={to}
-              onClick={() => setMobileOpen(false)}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low transition-colors"
-            >
-              <span className="material-symbols-outlined text-[20px]">{icon}</span>
-              <span className="font-label-caps text-label-caps">{label}</span>
-            </NavLink>
-          ))}
-          {user && user.is_admin && (
-            <NavLink
-              to="/admin"
-              onClick={() => setMobileOpen(false)}
-              className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[#0058be] hover:bg-surface-container-low transition-colors font-semibold"
-            >
-              <span className="material-symbols-outlined text-[20px] text-[#0058be]">admin_panel_settings</span>
-              <span className="font-label-caps text-label-caps">Admin Panel</span>
-            </NavLink>
-          )}
+        {/* User Profile Pill at Bottom */}
+        <div className="p-4 border-t border-[#D5DFDA] flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-8 h-8 rounded-full bg-[#E6F4F0] text-[#004536] flex items-center justify-center font-semibold text-xs shrink-0">
+              {userInitials}
+            </span>
+            <div className="flex flex-col min-w-0">
+              <span className="font-semibold text-xs text-[#141D1A] truncate">
+                {userDisplayName}
+              </span>
+              <span className="text-[11px] text-[#4B5954] truncate">
+                {userOrgName}
+              </span>
+            </div>
+          </div>
           <button
             onClick={handleLogout}
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-on-surface-variant hover:bg-surface-container-low transition-colors"
+            title="Log out"
+            className="p-1.5 text-[#4B5954] hover:text-[#BA1A1A] hover:bg-[#FCECEB] rounded transition-colors"
           >
-            <span className="material-symbols-outlined text-[20px]">logout</span>
-            <span className="font-label-caps text-label-caps">Sign Out</span>
+            <LogOut className="w-4 h-4" />
           </button>
         </div>
       </aside>
 
-      {/* ── Top Header ── */}
-      <header className="flex justify-between items-center w-full pl-margin-desktop pr-margin-desktop h-16 md:ml-64 md:max-w-[calc(100%-256px)] bg-surface border-b border-border-subtle fixed top-0 z-40">
-        {/* Mobile hamburger */}
-        <button
-          className="md:hidden p-2 hover:bg-surface-container transition-all rounded-full mr-4"
-          onClick={() => setMobileOpen(o => !o)}
-        >
-          <span className="material-symbols-outlined text-on-surface-variant">menu</span>
-        </button>
-
-        {/* Search */}
-        <div className="flex items-center gap-6 flex-1">
-          <div className="relative flex items-center">
-            <span className="material-symbols-outlined absolute left-3 text-on-surface-variant text-[20px]">search</span>
-            <input
-              className="pl-10 pr-4 py-2 bg-surface-container-low border border-border-subtle rounded-lg w-72 lg:w-96 text-code-sm focus:outline-none focus:ring-1 focus:ring-secondary transition-all"
-              placeholder="Search risky domains, events, or users..."
-              type="text"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-          </div>
-        </div>
-
-        {/* Right actions */}
-        <div className="flex items-center gap-4">
-          <button className="p-2 hover:bg-surface-container transition-all rounded-full">
-            <span className="material-symbols-outlined text-on-surface-variant">notifications</span>
-          </button>
-          <button className="p-2 hover:bg-surface-container transition-all rounded-full">
-            <span className="material-symbols-outlined text-on-surface-variant">help_outline</span>
-          </button>
-          <div className="h-8 w-[1px] bg-border-subtle mx-2" />
-          <button className="flex items-center gap-3 py-1.5 px-3 hover:bg-surface-container transition-all rounded-full group">
-            <div className="w-8 h-8 rounded-full bg-secondary/20 border border-border-subtle flex items-center justify-center text-secondary font-bold text-sm">
-              {(user?.full_name || user?.name || user?.email || 'U')[0].toUpperCase()}
-            </div>
-            <span className="font-label-caps text-label-caps hidden lg:block">Profile Settings</span>
-          </button>
-        </div>
-      </header>
-
-      {/* ── Page Content ── */}
-      <main className="md:ml-64 pt-16 min-h-screen">
-        {announcement && (
-          <div className="bg-blue-600 text-white px-6 py-3 flex items-center justify-between text-sm font-medium">
-            <div className="flex items-center gap-2">
-              <span className="material-symbols-outlined text-[20px]">campaign</span>
-              <span>{announcement}</span>
-            </div>
-            <button onClick={() => setAnnouncement('')} className="hover:opacity-80">
-              <span className="material-symbols-outlined text-[18px]">close</span>
+      {/* Main Content Area */}
+      <div className="flex-1 flex flex-col min-w-0">
+        {/* Sticky App Header */}
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-[#D5DFDA] px-6 py-3.5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setMobileOpen(true)}
+              className="md:hidden p-1 text-[#4B5954] hover:text-[#141D1A]"
+            >
+              <Menu className="w-5 h-5" />
             </button>
+            <h1 className="font-['Wix_Madefor_Display',sans-serif] font-bold text-lg text-[#141D1A]">
+              Dashboard
+            </h1>
+            <span className="px-2.5 py-0.5 rounded-full bg-[#E6F4F0] text-[#004536] font-['Spline_Sans_Mono',monospace] text-xs font-medium">
+              Live Edge v2.4
+            </span>
           </div>
-        )}
-        <div className="px-margin-desktop py-12 max-w-[1440px]">
+
+          <div className="flex items-center gap-2 relative">
+            {announcement && (
+              <span className="hidden sm:inline text-xs bg-amber-50 text-amber-800 border border-amber-200 px-2.5 py-1 rounded-md">
+                {announcement}
+              </span>
+            )}
+
+            <button
+              type="button"
+              onClick={() => navigate('/dashboard/risk-events')}
+              aria-label="Search"
+              title="Search"
+              className="inline-flex items-center justify-center w-8 h-8 rounded-md text-[#4B5954] bg-white border border-[#D5DFDA] hover:bg-[#EFF3F1] hover:text-[#141D1A] transition-colors"
+            >
+              <Search className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setNotifOpen(!notifOpen)}
+              aria-label="Notifications"
+              title="Notifications"
+              className="relative inline-flex items-center justify-center w-8 h-8 rounded-md text-[#4B5954] bg-white border border-[#D5DFDA] hover:bg-[#EFF3F1] hover:text-[#141D1A] transition-colors"
+            >
+              <Bell className="w-4 h-4" />
+              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#0F5E4B]"></span>
+            </button>
+
+            {/* Notification Popover */}
+            {notifOpen && (
+              <div className="absolute right-0 top-11 w-72 bg-white border border-[#D5DFDA] rounded-lg shadow-lg p-3 flex flex-col gap-2 z-30">
+                <span className="font-semibold text-xs text-[#4B5954]">Recent Security Alerts</span>
+                <Link
+                  to="/dashboard/risk-events"
+                  onClick={() => setNotifOpen(false)}
+                  className="p-2 rounded-md hover:bg-[#EFF3F1] flex flex-col gap-0.5 text-left"
+                >
+                  <span className="font-semibold text-xs text-[#141D1A]">
+                    usr_9982410a_reg flagged
+                  </span>
+                  <span className="text-[11px] text-[#4B5954]">Score 84 · Disposable domain</span>
+                </Link>
+                <Link
+                  to="/dashboard/review-queue"
+                  onClick={() => setNotifOpen(false)}
+                  className="p-2 rounded-md hover:bg-[#EFF3F1] flex flex-col gap-0.5 text-left border-t border-[#D5DFDA]"
+                >
+                  <span className="font-semibold text-xs text-[#6E4100]">
+                    14 accounts awaiting human review
+                  </span>
+                  <span className="text-[11px] text-[#4B5954]">Open Review Queue →</span>
+                </Link>
+              </div>
+            )}
+          </div>
+        </header>
+
+        {/* Nested Page Body */}
+        <main className="flex-1 p-6 lg:p-8 max-w-[1280px] w-full mx-auto">
           <Outlet />
-        </div>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }

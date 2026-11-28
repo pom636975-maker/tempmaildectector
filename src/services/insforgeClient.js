@@ -1,6 +1,6 @@
 import { createClient } from '@insforge/sdk';
 
-const INSFORGE_URL = import.meta.env.VITE_INSFORGE_URL || 'https://hp7mm277.us-east.insforge.app';
+const INSFORGE_URL = import.meta.env.VITE_INSFORGE_URL || '';
 const INSFORGE_ANON_KEY = import.meta.env.VITE_INSFORGE_ANON_KEY || '';
 export const hadInitialOAuthCallback = typeof window !== 'undefined'
   && new URLSearchParams(window.location.search).has('insforge_code');
