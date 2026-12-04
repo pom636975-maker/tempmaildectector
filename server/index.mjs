@@ -83,12 +83,12 @@ async function storeEmailOtp({ email, purpose, code, expiresInMinutes = 15 }) {
     });
     if (error) {
       logAuthEmailWarning(console, 'verification-code-storage-failed');
-      return false;
+      throw new Error('Could not store verification code.');
     }
     return true;
   } catch (err) {
     logAuthEmailWarning(console, 'verification-code-storage-failed');
-    return false;
+    throw err;
   }
 }
 
@@ -1393,7 +1393,6 @@ export async function router(req, res) {
     if (req.method === 'POST' && url.pathname === '/api/auth/resend-verification') {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email) throw Object.assign(new Error('Email is required.'), { status: 400 });
-      await publicClient.auth.resendVerificationEmail({ email, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` }).catch(() => {});
       const verifyCode = generateSixDigitAuthCode();
       await storeEmailOtp({ email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
       await sendVerificationEmail({ email, code: verifyCode }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
