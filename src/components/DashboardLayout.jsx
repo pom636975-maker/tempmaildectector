@@ -10,7 +10,6 @@ import {
   KeyRound,
   CreditCard,
   Settings,
-  ShieldAlert,
   Search,
   Bell,
   LogOut,
@@ -158,15 +157,6 @@ export default function DashboardLayout() {
                   <span>{label}</span>
                 </NavLink>
               ))}
-
-              <NavLink
-                to="/admin"
-                onClick={() => setMobileOpen(false)}
-                className="flex items-center gap-2.5 px-2.5 py-2 rounded-md text-[#4B5954] hover:bg-[#EFF3F1] hover:text-[#141D1A] font-medium text-sm transition-colors"
-              >
-                <ShieldAlert className="w-4 h-4 text-[#0F5E4B]" />
-                <span>Admin panel</span>
-              </NavLink>
             </div>
           </nav>
         </div>

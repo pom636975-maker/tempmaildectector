@@ -14,6 +14,23 @@ if (MAILTRAP_TOKEN) {
   mailtrapClient = new MailtrapClient({ token: MAILTRAP_TOKEN });
 }
 
+// Temporary 10-minute pause for testing
+let emailPausedUntil = Date.now() + 10 * 60 * 1000;
+
+export function pauseEmails(minutes = 10) {
+  emailPausedUntil = Date.now() + minutes * 60 * 1000;
+  console.log(`[mailer] ⏸️ Emails paused for ${minutes} minutes (until ${new Date(emailPausedUntil).toLocaleTimeString()})`);
+}
+
+export function resumeEmails() {
+  emailPausedUntil = 0;
+  console.log('[mailer] ▶️ Emails resumed.');
+}
+
+export function isEmailPaused() {
+  return Boolean(process.env.PAUSE_EMAILS === 'true' || Date.now() < emailPausedUntil);
+}
+
 /**
  * Normalizes recipient input into Mailtrap [{ email: string }] format
  */
@@ -38,6 +55,14 @@ export async function sendEmail({ to, subject, html, text = '', category = 'Noti
   if (!recipients.length) {
     console.warn('[mailer] sendEmail called without recipients.');
     return { ok: false, error: 'NO_RECIPIENTS' };
+  }
+
+  // Check if email sending is temporarily paused for testing
+  if (isEmailPaused()) {
+    const remainingMs = Math.max(0, emailPausedUntil - Date.now());
+    const remainingMin = Math.ceil(remainingMs / 60000);
+    console.log(`[mailer] ⏸️ Email paused for testing (${remainingMin}m remaining). Skipped sending to:`, recipients.map((r) => r.email).join(', '));
+    return { ok: true, id: 'paused_test_mock', provider: 'paused', paused: true };
   }
 
   // 1. Primary Provider: Mailtrap

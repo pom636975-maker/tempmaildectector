@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import {
+  checkAuthSubjectRateLimit,
+  consumeRateLimit,
+  generateSixDigitAuthCode,
   getIdempotencyKey,
   isAuthCodeRoute,
   isProtectedAccountEligible,
   logAuthEmailWarning,
   reserveBillingUsage,
+  resolveClientIp,
   revokeInsForgeSession,
   safeAuthErrorMessage,
 } from './security-controls.mjs';
@@ -135,4 +139,57 @@ test('backend logout proxy forwards bearer and distinguishes upstream success, H
   }
 
   assert.equal(await revokeInsForgeSession('https://insforge.test.invalid', '', async () => { throw new Error('must not fetch'); }), 'not_attempted');
+});
+test('auth codes use a cryptographic six-digit range', () => {
+  let calledWith;
+  const code = generateSixDigitAuthCode((min, max) => {
+    calledWith = [min, max];
+    return 999999;
+  });
+  assert.deepEqual(calledWith, [100000, 1000000]);
+  assert.equal(code, '999999');
+  assert.throws(() => generateSixDigitAuthCode(() => 99999), RangeError);
+});
+
+test('auth subject limits cover login, verification, resend, reset, and password update', () => {
+  const buckets = new Map();
+  const path = '/api/auth/login';
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    assert.equal(checkAuthSubjectRateLimit(buckets, path, 'User@Example.Test', 1000), null);
+  }
+  const limited = checkAuthSubjectRateLimit(buckets, path, ' user@example.test ', 1000);
+  assert.equal(limited.status, 429);
+  assert.equal(limited.retryAfter, 900);
+  assert.equal([...buckets.keys()].some((key) => key.includes('user@example.test')), false);
+
+  for (const authPath of [
+    '/api/auth/signup',
+    '/api/auth/resend-verification',
+    '/api/auth/reset-password',
+    '/api/auth/update-password',
+  ]) {
+    assert.equal(checkAuthSubjectRateLimit(buckets, authPath, 'user@example.test', 1000), null);
+  }
+  assert.equal(checkAuthSubjectRateLimit(buckets, '/api/auth/login', '', 1000), null);
+});
+
+test('rate limit buckets allow configured attempts, block the next, and reset after expiry', () => {
+  const buckets = new Map();
+  assert.equal(consumeRateLimit(buckets, 'login:test', 2, 1000, 100), null);
+  assert.equal(consumeRateLimit(buckets, 'login:test', 2, 1000, 101), null);
+  assert.equal(consumeRateLimit(buckets, 'login:test', 2, 1000, 102).status, 429);
+  assert.equal(consumeRateLimit(buckets, 'login:test', 2, 1000, 1100), null);
+});
+
+test('client IP selection ignores arbitrary forwarded headers outside Vercel and prefers Vercel trusted header', () => {
+  assert.equal(resolveClientIp({ 'x-forwarded-for': 'spoofed, proxy' }, '127.0.0.1', false), '127.0.0.1');
+  assert.equal(resolveClientIp({ 'x-vercel-forwarded-for': '198.51.100.7, 10.0.0.1', 'x-forwarded-for': 'spoofed' }, '127.0.0.1', true), '198.51.100.7');
+});
+test('backend applies per-account limits after parsing auth request bodies and uses secure OTP generation', async () => {
+  const source = await readFile(new URL('./index.mjs', import.meta.url), 'utf8');
+  assert.equal(source.includes('checkAuthSubjectRateLimit(rateBuckets, url.pathname, body.email)'), true);
+  assert.equal(source.includes('generateSixDigitAuthCode()'), true);
+  assert.equal(source.includes('String(Math.floor(100000 + Math.random() * 900000))'), false);
+  assert.equal(source.includes("url.pathname === '/api/auth/reset-password', limit: 10"), true);
+  assert.equal(source.includes("url.pathname === '/api/auth/update-password', limit: 10"), true);
 });

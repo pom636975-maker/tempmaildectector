@@ -31,6 +31,7 @@ import AdminSubscriptions from './pages/admin/AdminSubscriptions';
 import AdminSettings from './pages/admin/AdminSettings';
 import AdminGlobalRules from './pages/admin/AdminGlobalRules';
 import AdminReview from './pages/admin/AdminReview';
+import GlobalWarningBanner from './components/GlobalWarningBanner';
 
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
@@ -52,6 +53,7 @@ export default function App() {
   return (
     <AuthProvider>
       <BrowserRouter>
+        <GlobalWarningBanner />
         <Routes>
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<PublicRoute><LoginPage /></PublicRoute>} />

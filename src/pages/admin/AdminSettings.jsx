@@ -6,6 +6,8 @@ export default function AdminSettings() {
   const [defaultLimit, setDefaultLimit] = useState(1000);
   const [maintenanceMode, setMaintenanceMode] = useState(false);
   const [announcement, setAnnouncement] = useState('');
+  const [warningEnabled, setWarningEnabled] = useState(true);
+  const [warningMessage, setWarningMessage] = useState('');
   const [saved, setSaved] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -17,6 +19,8 @@ export default function AdminSettings() {
         setDefaultLimit(data.default_limit ?? 1000);
         setMaintenanceMode(data.maintenance_mode ?? false);
         setAnnouncement(data.announcement || '');
+        setWarningEnabled(data.warning_enabled ?? false);
+        setWarningMessage(data.warning_message || '');
         setLoading(false);
       })
       .catch((err) => {
@@ -34,7 +38,10 @@ export default function AdminSettings() {
         default_limit: defaultLimit,
         maintenance_mode: maintenanceMode,
         announcement: announcement,
+        warning_enabled: warningEnabled,
+        warning_message: warningMessage,
       });
+      window.dispatchEvent(new Event('stravo-config-updated'));
       setSaved(true);
       setTimeout(() => setSaved(false), 3000);
     } catch (err) {
@@ -158,6 +165,39 @@ export default function AdminSettings() {
                 />
               </button>
             </div>
+
+            <div className="flex items-center justify-between p-4 bg-amber-50/60 border border-amber-200 rounded-xl">
+              <div>
+                <p className="text-sm font-bold text-gray-900">Security / Pentest Warning Banner</p>
+                <p className="text-xs text-gray-500">Show a site-wide warning banner across Landing, Login, Signup & Dashboard while testing</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setWarningEnabled(!warningEnabled)}
+                className={`relative inline-flex h-6 w-11 flex-shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out ${
+                  warningEnabled ? 'bg-amber-600' : 'bg-gray-200'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                    warningEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            {warningEnabled && (
+              <div>
+                <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Security Warning Banner Text</label>
+                <textarea
+                  value={warningMessage}
+                  onChange={(e) => setWarningMessage(e.target.value)}
+                  placeholder="Security & Penetration Testing in Progress — Some features may be temporarily restricted."
+                  rows={2}
+                  className="w-full px-4 py-2.5 bg-white border border-amber-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500"
+                />
+              </div>
+            )}
 
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-gray-500 mb-2">Global Dashboard Banner Announcement</label>

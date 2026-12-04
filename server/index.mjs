@@ -14,7 +14,7 @@ import {
   sendPasswordChangedEmail,
   sendNewLoginNotificationEmail,
 } from './mailer.mjs';
-import { getIdempotencyKey, isAuthCodeRoute, isProtectedAccountEligible, logAuthEmailWarning, reserveBillingUsage, revokeInsForgeSession, safeAuthErrorMessage } from './security-controls.mjs';
+import { checkAuthSubjectRateLimit, consumeRateLimit, generateSixDigitAuthCode, getIdempotencyKey, isAuthCodeRoute, isProtectedAccountEligible, logAuthEmailWarning, reserveBillingUsage, resolveClientIp, revokeInsForgeSession, safeAuthErrorMessage } from './security-controls.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
 let rawInsforgeUrl = process.env.INSFORGE_URL || process.env.VITE_INSFORGE_URL || 'https://jt43axbv.us-east.insforge.app';
@@ -119,7 +119,14 @@ async function getGlobalSettings() {
   } catch (e) {
     console.error('Failed to fetch global settings:', e);
   }
-  return cachedGlobalSettings || { protection_mode: 'standard', default_limit: 1000, maintenance_mode: false, announcement: '' };
+  return cachedGlobalSettings || {
+    protection_mode: 'standard',
+    default_limit: 1000,
+    maintenance_mode: false,
+    announcement: '',
+    warning_enabled: true,
+    warning_message: 'Security & Penetration Testing in Progress — This platform is currently undergoing active security testing. Some features may be temporarily restricted.',
+  };
 }
 const disposableDomainHints = [
   '10minute', '20minute', 'temp-mail', 'tempmail', 'throwaway', 'trashmail',
@@ -168,6 +175,8 @@ const ratePolicies = [
   { match: (req, url) => req.method === 'POST' && url.pathname === '/api/auth/login', limit: 20, windowMs: 15 * 60 * 1000, name: 'login' },
   { match: (req, url) => req.method === 'POST' && url.pathname === '/api/auth/verify-email', limit: 10, windowMs: 15 * 60 * 1000, name: 'verify-email' },
   { match: (req, url) => req.method === 'POST' && url.pathname === '/api/auth/resend-verification', limit: 4, windowMs: 15 * 60 * 1000, name: 'resend-verification' },
+  { match: (req, url) => req.method === 'POST' && url.pathname === '/api/auth/reset-password', limit: 10, windowMs: 15 * 60 * 1000, name: 'reset-password' },
+  { match: (req, url) => req.method === 'POST' && url.pathname === '/api/auth/update-password', limit: 10, windowMs: 15 * 60 * 1000, name: 'update-password' },
   { match: (req, url) => req.method === 'POST' && url.pathname === '/api/v1/check-signup', limit: 120, windowMs: 60 * 1000, name: 'signup-check' },
   { match: (req, url) => url.pathname.startsWith('/api/'), limit: 300, windowMs: 60 * 1000, name: 'api' },
 ];
@@ -472,10 +481,11 @@ function hasScope(keyRow, scope) {
 }
 
 function getClientIp(req) {
-  const forwarded = req.headers['x-forwarded-for'];
-  return String(Array.isArray(forwarded) ? forwarded[0] : forwarded || req.socket.remoteAddress || '')
-    .split(',')[0]
-    .trim();
+  return resolveClientIp(
+    req.headers,
+    req.socket?.remoteAddress,
+    process.env.VERCEL === '1',
+  );
 }
 
 function rateLimitKey(req, policy) {
@@ -488,23 +498,14 @@ function checkRateLimit(req, url) {
   const policy = ratePolicies.find((candidate) => candidate.match(req, url));
   if (!policy) return null;
 
-  const key = rateLimitKey(req, policy);
-  const currentTime = Date.now();
-  const bucket = rateBuckets.get(key);
-  if (!bucket || bucket.resetAt <= currentTime) {
-    rateBuckets.set(key, { count: 1, resetAt: currentTime + policy.windowMs });
-    return null;
-  }
-
-  bucket.count += 1;
-  if (bucket.count <= policy.limit) return null;
-
-  const retryAfter = Math.ceil((bucket.resetAt - currentTime) / 1000);
-  return {
-    status: 429,
-    retryAfter,
-    message: `Too many ${policy.name} requests. Try again in ${retryAfter} seconds.`,
-  };
+  return consumeRateLimit(
+    rateBuckets,
+    rateLimitKey(req, policy),
+    policy.limit,
+    policy.windowMs,
+    Date.now(),
+    policy.name,
+  );
 }
 
 function pruneRateBuckets() {
@@ -1181,6 +1182,17 @@ export async function router(req, res) {
     if (contentLength > MAX_JSON_BYTES) throw apiError('REQUEST_TOO_LARGE', 'Request body too large', 413);
 
     const body = ['POST', 'PATCH', 'DELETE'].includes(req.method) ? await readJson(req) : {};
+    const authSubjectLimited = checkAuthSubjectRateLimit(rateBuckets, url.pathname, body.email);
+    if (authSubjectLimited) {
+      return send(res, authSubjectLimited.status, {
+        success: false,
+        error: {
+          code: 'RATE_LIMITED',
+          message: authSubjectLimited.message,
+          details: { retryAfter: authSubjectLimited.retryAfter },
+        },
+      }, { 'Retry-After': String(authSubjectLimited.retryAfter) });
+    }
 
     if (url.pathname === '/api/health' && req.method === 'GET') {
       return send(res, 200, {
@@ -1199,6 +1211,8 @@ export async function router(req, res) {
       return send(res, 200, {
         maintenance_mode: settings?.maintenance_mode || false,
         announcement: settings?.announcement || '',
+        warning_enabled: settings?.warning_enabled ?? false,
+        warning_message: settings?.warning_message || '',
       });
     }
 
@@ -1288,7 +1302,7 @@ export async function router(req, res) {
       }
 
       // Generate 6-digit verification code and store in DB for instant verification
-      const verifyCode = String(Math.floor(100000 + Math.random() * 900000));
+      const verifyCode = generateSixDigitAuthCode();
       await storeEmailOtp({ email: parsed.email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
       sendVerificationEmail({ email: parsed.email, code: verifyCode, name: fullName }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
 
@@ -1320,7 +1334,7 @@ export async function router(req, res) {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email) throw Object.assign(new Error('Email is required.'), { status: 400 });
       await publicClient.auth.resendVerificationEmail({ email, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` }).catch(() => {});
-      const verifyCode = String(Math.floor(100000 + Math.random() * 900000));
+      const verifyCode = generateSixDigitAuthCode();
       await storeEmailOtp({ email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
       sendVerificationEmail({ email, code: verifyCode }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
       return send(res, 200, { ok: true, message: 'Verification code sent again. Use the newest code; older codes are invalid.' });
@@ -1410,7 +1424,7 @@ export async function router(req, res) {
       if (!email) throw Object.assign(new Error('Email is required.'), { status: 400 });
 
       // Generate a secure 6-digit numeric reset code
-      const resetCode = String(Math.floor(100000 + Math.random() * 900000));
+      const resetCode = generateSixDigitAuthCode();
       await storeEmailOtp({ email, purpose: 'RESET_PASSWORD', code: resetCode, expiresInMinutes: 15 });
 
       // Native SDK fallback
@@ -1760,12 +1774,14 @@ export async function router(req, res) {
 
       if (url.pathname === '/api/admin/settings' && req.method === 'PATCH') {
         try {
-          const { protection_mode, default_limit, maintenance_mode, announcement } = body;
+          const { protection_mode, default_limit, maintenance_mode, announcement, warning_enabled, warning_message } = body;
           const updates = {};
           if (protection_mode !== undefined) updates.protection_mode = protection_mode;
           if (default_limit !== undefined) updates.default_limit = Number(default_limit);
           if (maintenance_mode !== undefined) updates.maintenance_mode = Boolean(maintenance_mode);
           if (announcement !== undefined) updates.announcement = announcement;
+          if (warning_enabled !== undefined) updates.warning_enabled = Boolean(warning_enabled);
+          if (warning_message !== undefined) updates.warning_message = String(warning_message);
           updates.updated_at = new Date().toISOString();
 
           const { data, error } = await (await table('global_settings')).update(updates).eq('id', 'default').select();

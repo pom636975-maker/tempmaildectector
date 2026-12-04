@@ -1,3 +1,5 @@
+import { createHash, randomInt } from 'node:crypto';
+
 export function isProtectedAccountEligible(profile) {
   return profile?.account_status === 'active' && profile?.email_verified === true;
 }
@@ -77,4 +79,62 @@ export async function revokeInsForgeSession(baseUrl, token, fetchImpl = globalTh
     throw error;
   }
   return 'confirmed';
+}
+const AUTH_SUBJECT_RATE_POLICIES = Object.freeze({
+  '/api/auth/signup': { limit: 5, windowMs: 60 * 60 * 1000, name: 'signup' },
+  '/api/auth/verify-email': { limit: 5, windowMs: 15 * 60 * 1000, name: 'verification' },
+  '/api/auth/resend-verification': { limit: 3, windowMs: 60 * 60 * 1000, name: 'verification resend' },
+  '/api/auth/reset-password': { limit: 3, windowMs: 60 * 60 * 1000, name: 'password reset' },
+  '/api/auth/update-password': { limit: 5, windowMs: 15 * 60 * 1000, name: 'password update' },
+});
+
+export function generateSixDigitAuthCode(random = randomInt) {
+  const value = random(100000, 1000000);
+  if (!Number.isInteger(value) || value < 100000 || value >= 1000000) {
+    throw new RangeError('Secure auth code generator returned an invalid value.');
+  }
+  return String(value);
+}
+
+export function consumeRateLimit(buckets, key, limit, windowMs, now = Date.now(), name = 'requests') {
+  let bucket = buckets.get(key);
+  if (!bucket || bucket.resetAt <= now) {
+    buckets.set(key, { count: 1, resetAt: now + windowMs });
+    return null;
+  }
+
+  bucket.count += 1;
+  if (bucket.count <= limit) return null;
+
+  const retryAfter = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+  return {
+    status: 429,
+    retryAfter,
+    message: 'Too many ' + name + ' requests. Try again in ' + retryAfter + ' seconds.',
+  };
+}
+
+export function checkAuthSubjectRateLimit(buckets, pathname, email, now = Date.now()) {
+  const policy = AUTH_SUBJECT_RATE_POLICIES[pathname];
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  if (!policy || !normalizedEmail) return null;
+
+  const subjectHash = createHash('sha256').update(normalizedEmail).digest('hex');
+  return consumeRateLimit(
+    buckets,
+    'auth-subject:' + pathname + ':' + subjectHash,
+    policy.limit,
+    policy.windowMs,
+    now,
+    policy.name,
+  );
+}
+
+export function resolveClientIp(headers, remoteAddress, isVercel) {
+  const values = headers || {};
+  const trustedForwarded = isVercel
+    ? (values['x-vercel-forwarded-for'] || values['x-forwarded-for'])
+    : null;
+  const candidate = Array.isArray(trustedForwarded) ? trustedForwarded[0] : trustedForwarded;
+  return String(candidate || remoteAddress || '').split(',')[0].trim() || 'unknown';
 }
