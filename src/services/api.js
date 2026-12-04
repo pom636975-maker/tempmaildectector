@@ -108,3 +108,5 @@ export const updateAdminSignupStatus = (id, action) => request(`/api/admin/signu
 export const getAdminSettings = () => request('/api/admin/settings');
 export const updateAdminSettings = (payload) => request('/api/admin/settings', { method: 'PATCH', body: JSON.stringify(payload) });
 export const getPublicConfig = () => request('/api/config');
+export const sendChatMessage = (messages) =>
+  request('/api/chat', { method: 'POST', body: JSON.stringify({ messages }) });

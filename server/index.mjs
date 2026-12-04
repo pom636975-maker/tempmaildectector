@@ -24,6 +24,9 @@ if (rawInsforgeUrl.includes('hp7mm277')) {
 const INSFORGE_URL = rawInsforgeUrl;
 const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY || process.env.API_KEY || '';
 const INSFORGE_ANON_KEY = process.env.INSFORGE_ANON_KEY || process.env.ANON_KEY || process.env.VITE_INSFORGE_ANON_KEY || 'anon_df9ccffd8db4d364b6426b10475a868fddb06abb3682b5f26c7d39fc0f523145';
+const LLM_CHAT_ENDPOINT = process.env.LLM_CHAT_ENDPOINT || 'https://writer-custom-surrounded-genius.trycloudflare.com/v1/chat/completions';
+const LLM_API_KEY = process.env.LLM_API_KEY || '';
+const LLM_MODEL = process.env.LLM_MODEL || 'qwen';
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
 const MAX_JSON_BYTES = Number(process.env.MAX_JSON_BYTES || 64 * 1024);
 const defaultAllowedOrigins = [
@@ -178,6 +181,7 @@ const ratePolicies = [
   { match: (req, url) => req.method === 'POST' && url.pathname === '/api/auth/reset-password', limit: 10, windowMs: 15 * 60 * 1000, name: 'reset-password' },
   { match: (req, url) => req.method === 'POST' && url.pathname === '/api/auth/update-password', limit: 10, windowMs: 15 * 60 * 1000, name: 'update-password' },
   { match: (req, url) => req.method === 'POST' && url.pathname === '/api/v1/check-signup', limit: 120, windowMs: 60 * 1000, name: 'signup-check' },
+  { match: (req, url) => req.method === 'POST' && url.pathname === '/api/chat', limit: 30, windowMs: 60 * 1000, name: 'chat' },
   { match: (req, url) => url.pathname.startsWith('/api/'), limit: 300, windowMs: 60 * 1000, name: 'api' },
 ];
 
@@ -1214,6 +1218,58 @@ export async function router(req, res) {
         warning_enabled: settings?.warning_enabled ?? false,
         warning_message: settings?.warning_message || '',
       });
+    }
+
+    if (url.pathname === '/api/chat' && req.method === 'POST') {
+      if (!LLM_API_KEY) {
+        throw apiError('CONFIG_ERROR', 'AI Chatbot service is not configured.', 500);
+      }
+      const rawMessages = Array.isArray(body?.messages) ? body.messages : null;
+      if (!rawMessages || rawMessages.length === 0) {
+        throw apiError('INVALID_INPUT', 'messages array is required.', 400);
+      }
+      const sanitizedMessages = rawMessages
+        .slice(-20)
+        .filter((msg) => msg && typeof msg.content === 'string' && msg.content.trim())
+        .map((msg) => ({
+          role: ['system', 'user', 'assistant'].includes(msg.role) ? msg.role : 'user',
+          content: msg.content.slice(0, 4000),
+        }));
+
+      if (!sanitizedMessages.length) {
+        throw apiError('INVALID_INPUT', 'At least one non-empty message is required.', 400);
+      }
+
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 120000);
+      try {
+        const upstreamRes = await fetch(LLM_CHAT_ENDPOINT, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${LLM_API_KEY}`,
+          },
+          body: JSON.stringify({
+            model: LLM_MODEL,
+            messages: sanitizedMessages,
+          }),
+          signal: controller.signal,
+        });
+        const upstreamData = await upstreamRes.json().catch(() => ({}));
+        if (!upstreamRes.ok) {
+          const upstreamMsg = upstreamData?.error?.message || upstreamData?.message || 'AI service returned an error.';
+          throw apiError('UPSTREAM_ERROR', upstreamMsg, upstreamRes.status >= 500 ? 502 : upstreamRes.status);
+        }
+        return send(res, 200, upstreamData);
+      } catch (err) {
+        if (err.name === 'AbortError') {
+          throw apiError('UPSTREAM_TIMEOUT', 'AI assistant took too long to respond. Please try again.', 504);
+        }
+        if (err.status) throw err;
+        throw apiError('UPSTREAM_UNREACHABLE', 'Unable to reach AI assistant right now.', 502);
+      } finally {
+        clearTimeout(timeoutId);
+      }
     }
 
     if (url.pathname === '/api/v1/check-signup' && req.method === 'GET') {

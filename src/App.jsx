@@ -32,6 +32,7 @@ import AdminSettings from './pages/admin/AdminSettings';
 import AdminGlobalRules from './pages/admin/AdminGlobalRules';
 import AdminReview from './pages/admin/AdminReview';
 import GlobalWarningBanner from './components/GlobalWarningBanner';
+import ChatWidget from './components/ChatWidget';
 
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, loading } = useAuth();
@@ -90,6 +91,7 @@ export default function App() {
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        <ChatWidget />
       </BrowserRouter>
     </AuthProvider>
   );
