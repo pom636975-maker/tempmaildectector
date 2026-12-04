@@ -29,9 +29,9 @@ async function request(path, options = {}, attempt = 0) {
       localStorage.removeItem('stravo_user');
       window.dispatchEvent(new CustomEvent('stravo:auth-expired'));
     }
-    const requestSuffix = body.requestId ? ` (Request ${body.requestId})` : '';
     const serverMessage = body.error?.message || body.message || (typeof body.error === 'string' ? body.error : '') || 'Request failed';
-    const error = new Error(`${serverMessage}${requestSuffix}`);
+    const error = new Error(serverMessage);
+    error.requestId = body.requestId;
     error.status = res.status;
     throw error;
   }

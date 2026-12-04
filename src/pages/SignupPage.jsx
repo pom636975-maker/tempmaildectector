@@ -66,7 +66,7 @@ export default function SignupPage() {
     setLoading(true);
 
     try {
-      const response = await verifyEmail({ email, otp });
+      const response = await verifyEmail({ email: email.trim().toLowerCase(), otp: otp.trim() });
       setMessage(response?.message || 'Verification successful! Redirecting to dashboard...');
       setTimeout(() => {
         navigate('/dashboard');
@@ -207,7 +207,7 @@ export default function SignupPage() {
                   maxLength={6}
                   placeholder="123456"
                   value={otp}
-                  onChange={(e) => setOtp(e.target.value)}
+                  onChange={(e) => setOtp(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   className="w-full px-3.5 py-2.5 rounded-md bg-white border border-[#D5DFDA] text-center font-['Spline_Sans_Mono',monospace] text-lg tracking-widest text-[#141D1A] focus:border-[#0F5E4B] focus:outline-none"
                 />
               </label>

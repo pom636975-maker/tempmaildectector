@@ -740,7 +740,10 @@ async function requireUser(req) {
     console.warn('Unable to resolve authenticated user', { sdkError: error?.message || error?.error || '' });
     throw apiError('AUTH_REQUIRED', 'Authentication required', 401);
   }
-  const profile = await upsertProfile(currentUser, { failOnDatabaseError: true });
+  const [profile, settings] = await Promise.all([
+    upsertProfile(currentUser, { failOnDatabaseError: true }),
+    getGlobalSettings(),
+  ]);
   if (!isProtectedAccountEligible(profile)) {
     throw apiError(
       profile.account_status !== 'active' ? 'ACCOUNT_SUSPENDED' : 'EMAIL_NOT_VERIFIED',
@@ -750,7 +753,6 @@ async function requireUser(req) {
   }
   
   // Check maintenance mode
-  const settings = await getGlobalSettings();
   if (settings?.maintenance_mode && !profile.is_admin) {
     throw apiError('MAINTENANCE_MODE', 'The platform is currently undergoing maintenance. Please try again later.', 503);
   }
@@ -1374,7 +1376,9 @@ export async function router(req, res) {
       if (settings?.maintenance_mode) {
         throw apiError('MAINTENANCE_MODE', 'Email verification is paused during system maintenance. Please try again later.', 503);
       }
-      const { email, otp } = body;
+      const email = String(body.email || '').trim().toLowerCase();
+      const otp = String(body.otp || '').trim();
+      if (!email || !otp) throw Object.assign(new Error('Email and verification code are required.'), { status: 400 });
       const { data, error } = await publicClient.auth.verifyEmail({ email, otp });
       if (error) throw Object.assign(new Error(error.message), { status: error.statusCode || 400 });
       const verifiedUser = authUserFrom(data);
@@ -1496,7 +1500,9 @@ export async function router(req, res) {
     }
 
     if (url.pathname === '/api/auth/update-password' && req.method === 'POST') {
-      const { email, otp, password } = body;
+      const email = String(body.email || '').trim().toLowerCase();
+      const otp = String(body.otp || '').trim();
+      const password = body.password;
       const tempClient = createClient({ baseUrl: INSFORGE_URL, anonKey: INSFORGE_ANON_KEY, auth: { persistSession: false } });
       
       const { data: exchangeData, error: exchangeError } = await tempClient.auth.exchangeResetPasswordToken({ email, code: otp });
@@ -1577,9 +1583,15 @@ export async function router(req, res) {
 
       if (url.pathname === '/api/admin/metrics') {
         try {
-          const { data: profiles, error: pErr } = await (await table('profiles')).select('*');
-          const { data: workspaces, error: wErr } = await (await table('workspaces')).select('*');
-          const { data: riskEvents, error: rErr } = await (await table('risk_events')).select('id').limit(500);
+          const [
+            { data: profiles, error: pErr },
+            { data: workspaces, error: wErr },
+            { data: riskEvents, error: rErr },
+          ] = await Promise.all([
+            (await table('profiles')).select('*'),
+            (await table('workspaces')).select('*'),
+            (await table('risk_events')).select('id').limit(500),
+          ]);
 
           const safeProfiles = pErr ? [] : (profiles || []);
           const safeWorkspaces = wErr ? [] : (workspaces || []);
@@ -1605,11 +1617,16 @@ export async function router(req, res) {
 
       if (url.pathname === '/api/admin/users' && req.method === 'GET') {
         try {
-          const { data: profiles, error: usersError } = await (await table('profiles')).select('*');
+          const [
+            { data: profiles, error: usersError },
+            { data: workspaces },
+            { data: billings },
+          ] = await Promise.all([
+            (await table('profiles')).select('*'),
+            (await table('workspaces')).select('*'),
+            (await table('billing_usage')).select('*'),
+          ]);
           if (usersError) throw new Error(usersError.message);
-
-          const { data: workspaces, error: wsError } = await (await table('workspaces')).select('*');
-          const { data: billings, error: billError } = await (await table('billing_usage')).select('*');
 
           const workspaceMap = new Map((workspaces || []).map(w => [w.owner_id, w]));
           const billingMap = new Map((billings || []).map(b => [b.workspace_id, b]));
@@ -1758,10 +1775,14 @@ export async function router(req, res) {
 
       if (url.pathname === '/api/admin/subscriptions') {
         try {
-          const { data: workspaces, error: wsError } = await (await table('workspaces')).select('*');
+          const [
+            { data: workspaces, error: wsError },
+            { data: profiles, error: pError },
+          ] = await Promise.all([
+            (await table('workspaces')).select('*'),
+            (await table('profiles')).select('*'),
+          ]);
           if (wsError) throw new Error(wsError.message);
-
-          const { data: profiles, error: pError } = await (await table('profiles')).select('*');
           if (pError) throw new Error(pError.message);
 
           const profileMap = new Map((profiles || []).map(p => [p.id, p]));
