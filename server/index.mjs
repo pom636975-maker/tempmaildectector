@@ -1359,11 +1359,6 @@ export async function router(req, res) {
         ensureUserContext(profile).catch((e) => console.warn('[signup] ensureUserContext background error:', e.message));
       }
 
-      // Generate 6-digit verification code and store in DB for instant verification
-      const verifyCode = generateSixDigitAuthCode();
-      await storeEmailOtp({ email: parsed.email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
-      await sendVerificationEmail({ email: parsed.email, code: verifyCode, name: fullName }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
-
       return send(res, 201, {
         email: parsed.email,
         needsVerification: true,
@@ -1393,9 +1388,8 @@ export async function router(req, res) {
     if (req.method === 'POST' && url.pathname === '/api/auth/resend-verification') {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email) throw Object.assign(new Error('Email is required.'), { status: 400 });
-      const verifyCode = generateSixDigitAuthCode();
-      await storeEmailOtp({ email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
-      await sendVerificationEmail({ email, code: verifyCode }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
+      const { error } = await publicClient.auth.resendVerificationEmail({ email, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` });
+      if (error) throw Object.assign(new Error(error.message), { status: error.statusCode || 400 });
       return send(res, 200, { ok: true, message: 'Verification code sent again. Use the newest code; older codes are invalid.' });
     }
 
