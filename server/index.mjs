@@ -1362,7 +1362,7 @@ export async function router(req, res) {
       // Generate 6-digit verification code and store in DB for instant verification
       const verifyCode = generateSixDigitAuthCode();
       await storeEmailOtp({ email: parsed.email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
-      sendVerificationEmail({ email: parsed.email, code: verifyCode, name: fullName }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
+      await sendVerificationEmail({ email: parsed.email, code: verifyCode, name: fullName }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
 
       return send(res, 201, {
         email: parsed.email,
@@ -1396,7 +1396,7 @@ export async function router(req, res) {
       await publicClient.auth.resendVerificationEmail({ email, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` }).catch(() => {});
       const verifyCode = generateSixDigitAuthCode();
       await storeEmailOtp({ email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
-      sendVerificationEmail({ email, code: verifyCode }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
+      await sendVerificationEmail({ email, code: verifyCode }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
       return send(res, 200, { ok: true, message: 'Verification code sent again. Use the newest code; older codes are invalid.' });
     }
 
