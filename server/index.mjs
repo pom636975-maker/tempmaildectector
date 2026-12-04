@@ -24,7 +24,7 @@ if (rawInsforgeUrl.includes('hp7mm277')) {
 const INSFORGE_URL = rawInsforgeUrl;
 const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY || process.env.API_KEY || '';
 const INSFORGE_ANON_KEY = process.env.INSFORGE_ANON_KEY || process.env.ANON_KEY || process.env.VITE_INSFORGE_ANON_KEY || 'anon_df9ccffd8db4d364b6426b10475a868fddb06abb3682b5f26c7d39fc0f523145';
-const LLM_CHAT_ENDPOINT = process.env.LLM_CHAT_ENDPOINT || 'https://writer-custom-surrounded-genius.trycloudflare.com/v1/chat/completions';
+const LLM_CHAT_ENDPOINT = process.env.LLM_CHAT_ENDPOINT || 'https://version-bluff-fretted.ngrok-free.dev/v1/chat/completions';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
 const LLM_MODEL = process.env.LLM_MODEL || 'qwen';
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || '*';
@@ -1250,6 +1250,7 @@ export async function router(req, res) {
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${LLM_API_KEY}`,
+            'ngrok-skip-browser-warning': 'true',
           },
           body: JSON.stringify({
             model: LLM_MODEL,
