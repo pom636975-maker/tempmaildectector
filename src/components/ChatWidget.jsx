@@ -13,6 +13,7 @@ export default function ChatWidget() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
+      isGreeting: true,
       content: 'Hi! I am the Stravotech AI Assistant. Ask me anything about disposable email detection, API integration, or signup protection.',
     },
   ]);
@@ -37,7 +38,9 @@ export default function ChatWidget() {
 
     try {
       const data = await sendChatMessage(
-        nextMessages.map((m) => ({ role: m.role, content: m.content }))
+        nextMessages
+          .filter((m) => !m.isError && !m.isGreeting)
+          .map((m) => ({ role: m.role, content: m.content }))
       );
       const rawContent = data?.choices?.[0]?.message?.content || '';
       const cleanContent = stripThinkBlocks(rawContent) || 'Sorry, I could not generate a response.';

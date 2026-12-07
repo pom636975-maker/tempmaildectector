@@ -608,7 +608,7 @@ async function scoreSignup(input, internal = false) {
   if (isDisposableDomain || isListedDomain(domain, fallbackDisposableDomains)) add(75, 'temporary_email');
   if (hasDisposableDomainHint(domain)) add(internal ? 45 : 30, 'temporary_email_pattern');
   if (domainIntel.mxDisposableHint) add(internal ? 55 : 35, 'temporary_email_mx');
-  if (domain && !domainIntel.hasMx && !isTrustedConsumerEmail) add(35, 'missing_mx_record');
+  if (domain && !domainIntel.hasMx && !isTrustedConsumerEmail) add(internal ? 70 : 50, 'missing_mx_record');
   const domainPatternRisk = isTrustedConsumerEmail ? 0 : domainAgeRisk(domain);
   if (domainPatternRisk) add(domainPatternRisk, 'suspicious_domain_pattern');
   if (!isTrustedConsumerEmail && higherRiskTlds.has(domain.split('.').pop())) add(8, 'higher_risk_tld');
@@ -1241,6 +1241,12 @@ export async function router(req, res) {
       if (!sanitizedMessages.length) {
         throw apiError('INVALID_INPUT', 'At least one non-empty message is required.', 400);
       }
+      if (sanitizedMessages[0].role !== 'system') {
+        sanitizedMessages.unshift({
+          role: 'system',
+          content: 'You are the Stravotech AI Assistant. Stravotech is a real-time disposable email detection and signup risk protection platform (https://stravotech.in). Answer clearly and concisely.',
+        });
+      }
 
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 120000);
@@ -1254,6 +1260,7 @@ export async function router(req, res) {
           },
           body: JSON.stringify({
             model: LLM_MODEL,
+            max_tokens: 512,
             messages: sanitizedMessages,
           }),
           signal: controller.signal,
