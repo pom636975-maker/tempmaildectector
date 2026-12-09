@@ -14,8 +14,8 @@ if (MAILTRAP_TOKEN) {
   mailtrapClient = new MailtrapClient({ token: MAILTRAP_TOKEN });
 }
 
-// Temporary 10-minute pause for testing
-let emailPausedUntil = Date.now() + 10 * 60 * 1000;
+// Optional runtime pause (0 = active)
+let emailPausedUntil = 0;
 
 export function pauseEmails(minutes = 10) {
   emailPausedUntil = Date.now() + minutes * 60 * 1000;

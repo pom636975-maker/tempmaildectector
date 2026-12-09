@@ -75,13 +75,15 @@ let settingsCacheExpiresAt = 0;
 async function storeEmailOtp({ email, purpose, code, expiresInMinutes = 15 }) {
   try {
     const otpHash = bcrypt.hashSync(code, 10);
-    const { data, error } = await admin.database.postgrest.rpc('create_email_otp', {
-      p_email: email,
-      p_purpose: purpose,
-      p_otp_hash: otpHash,
-      p_expires_in_minutes: expiresInMinutes,
-      p_otp_type: 'NUMERIC_CODE'
-    });
+    const expiresAt = new Date(Date.now() + expiresInMinutes * 60 * 1000).toISOString();
+    const { error } = await (await table('email_otps')).upsert([{
+      email,
+      purpose,
+      otp_hash: otpHash,
+      expires_at: expiresAt,
+      attempts_count: 0,
+      created_at: new Date().toISOString(),
+    }], { onConflict: 'email,purpose' });
     if (error) {
       logAuthEmailWarning(console, 'verification-code-storage-failed');
       throw new Error('Could not store verification code.');
@@ -91,6 +93,40 @@ async function storeEmailOtp({ email, purpose, code, expiresInMinutes = 15 }) {
     logAuthEmailWarning(console, 'verification-code-storage-failed');
     throw err;
   }
+}
+
+async function verifyStoredEmailOtp({ email, purpose, code }) {
+  const { data: row, error } = await (await table('email_otps'))
+    .select('*')
+    .eq('email', email)
+    .eq('purpose', purpose)
+    .maybeSingle();
+
+  if (error || !row) {
+    throw Object.assign(new Error('Invalid or expired verification code.'), { status: 400 });
+  }
+  if (new Date(row.expires_at).getTime() <= Date.now()) {
+    await (await table('email_otps')).delete().eq('email', email).eq('purpose', purpose);
+    throw Object.assign(new Error('Verification code expired. Please request a new one.'), { status: 400 });
+  }
+  if (row.attempts_count >= 5) {
+    await (await table('email_otps')).delete().eq('email', email).eq('purpose', purpose);
+    throw Object.assign(new Error('Too many failed attempts. Please request a new code.'), { status: 400 });
+  }
+
+  const matched = bcrypt.compareSync(code, row.otp_hash);
+  if (!matched) {
+    const nextAttempts = (row.attempts_count || 0) + 1;
+    if (nextAttempts >= 5) {
+      await (await table('email_otps')).delete().eq('email', email).eq('purpose', purpose);
+    } else {
+      await (await table('email_otps')).update({ attempts_count: nextAttempts }).eq('email', email).eq('purpose', purpose);
+    }
+    throw Object.assign(new Error('Invalid verification code.'), { status: 400 });
+  }
+
+  await (await table('email_otps')).delete().eq('email', email).eq('purpose', purpose);
+  return true;
 }
 
 async function triggerWelcomeEmailIfNew(profile, req) {
@@ -1358,13 +1394,11 @@ export async function router(req, res) {
       }
 
       const [{ data, error }] = await Promise.all([
-        publicClient.auth.signUp({
+        adminSupabase.auth.admin.createUser({
           email: parsed.email,
           password,
-          options: {
-            data: { full_name: fullName },
-            emailRedirectTo: `${req.headers.origin || 'http://localhost:5173'}/login`,
-          },
+          email_confirm: false,
+          user_metadata: { full_name: fullName },
         }),
         logPromise,
       ]);
@@ -1375,20 +1409,14 @@ export async function router(req, res) {
         ensureUserContext(profile).catch((e) => console.warn('[signup] ensureUserContext background error:', e.message));
       }
 
-      if (data?.session?.access_token && signedUpUser) {
-        return send(res, 201, {
-          email: parsed.email,
-          needsVerification: false,
-          user: signedUpUser,
-          accessToken: data.session.access_token,
-          message: 'Account created! Redirecting...',
-        });
-      }
+      const verifyCode = generateSixDigitAuthCode();
+      await storeEmailOtp({ email: parsed.email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
+      await sendVerificationEmail({ email: parsed.email, code: verifyCode, name: fullName }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
 
       return send(res, 201, {
         email: parsed.email,
         needsVerification: true,
-        message: 'Verification code sent. Enter the 6-digit code (or click the link) from your email.',
+        message: 'Verification code sent. Enter the newest 6-digit code from your email within 15 minutes.',
       });
     }
 
@@ -1400,7 +1428,33 @@ export async function router(req, res) {
       const email = String(body.email || '').trim().toLowerCase();
       const otp = String(body.otp || '').trim();
       if (!email || !otp) throw Object.assign(new Error('Email and verification code are required.'), { status: 400 });
-      const { data, error } = await publicClient.auth.verifyOtp({ email, token: otp, type: 'signup' });
+
+      await verifyStoredEmailOtp({ email, purpose: 'VERIFY_EMAIL', code: otp });
+
+      const { data: initialLink, error: initialLinkError } = await adminSupabase.auth.admin.generateLink({
+        type: 'magiclink',
+        email,
+      });
+      if (initialLinkError || !initialLink?.user?.id) {
+        throw Object.assign(new Error(initialLinkError?.message || 'Unable to verify account.'), { status: 400 });
+      }
+
+      if (!initialLink.user.email_confirmed_at) {
+        await adminSupabase.auth.admin.updateUserById(initialLink.user.id, { email_confirm: true });
+      }
+
+      const { data: linkData, error: linkError } = initialLink.user.email_confirmed_at
+        ? { data: initialLink, error: null }
+        : await adminSupabase.auth.admin.generateLink({ type: 'magiclink', email });
+
+      if (linkError || !linkData?.properties?.hashed_token) {
+        throw Object.assign(new Error(linkError?.message || 'Unable to create session.'), { status: 400 });
+      }
+
+      const { data, error } = await publicClient.auth.verifyOtp({
+        token_hash: linkData.properties.hashed_token,
+        type: 'magiclink',
+      });
       if (error) throw Object.assign(new Error(error.message), { status: error.status || 400 });
       const verifiedUser = authUserFrom(data);
       const accessToken = accessTokenFrom(data);
@@ -1414,12 +1468,9 @@ export async function router(req, res) {
     if (req.method === 'POST' && url.pathname === '/api/auth/resend-verification') {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email) throw Object.assign(new Error('Email is required.'), { status: 400 });
-      const { error } = await publicClient.auth.resend({
-        type: 'signup',
-        email,
-        options: { emailRedirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` },
-      });
-      if (error) throw Object.assign(new Error(error.message), { status: error.status || 400 });
+      const verifyCode = generateSixDigitAuthCode();
+      await storeEmailOtp({ email, purpose: 'VERIFY_EMAIL', code: verifyCode, expiresInMinutes: 15 });
+      await sendVerificationEmail({ email, code: verifyCode }).catch(() => logAuthEmailWarning(console, 'verification-email-delivery-failed'));
       return send(res, 200, { ok: true, message: 'Verification code sent again. Use the newest code; older codes are invalid.' });
     }
 
@@ -1509,9 +1560,13 @@ export async function router(req, res) {
     if (req.method === 'POST' && url.pathname === '/api/auth/reset-password') {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email) throw Object.assign(new Error('Email is required.'), { status: 400 });
-      await publicClient.auth.resetPasswordForEmail(email, {
-        redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login`,
-      }).catch(() => {});
+
+      const resetCode = generateSixDigitAuthCode();
+      await storeEmailOtp({ email, purpose: 'RESET_PASSWORD', code: resetCode, expiresInMinutes: 15 });
+      const mailRes = await sendPasswordResetEmail({ email, code: resetCode });
+      if (!mailRes.ok && mailRes.status === 403) {
+        logAuthEmailWarning(console, 'reset-email-sandbox-restricted');
+      }
       return send(res, 200, { ok: true, message: 'Password reset code sent to your email.' });
     }
 
@@ -1519,15 +1574,17 @@ export async function router(req, res) {
       const email = String(body.email || '').trim().toLowerCase();
       const otp = String(body.otp || '').trim();
       const password = body.password;
-      const tempClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-        auth: { autoRefreshToken: false, persistSession: false },
+      if (!email || !otp || !password) throw Object.assign(new Error('Email, code, and new password are required.'), { status: 400 });
+
+      await verifyStoredEmailOtp({ email, purpose: 'RESET_PASSWORD', code: otp });
+
+      const { data: linkData, error: linkError } = await adminSupabase.auth.admin.generateLink({
+        type: 'magiclink',
+        email,
       });
+      if (linkError || !linkData?.user?.id) throw Object.assign(new Error('User not found.'), { status: 400 });
 
-      const { data: verifyData, error: verifyError } = await tempClient.auth.verifyOtp({ email, token: otp, type: 'recovery' });
-      if (verifyError) throw Object.assign(new Error(verifyError.message), { status: verifyError.status || 400 });
-      if (!verifyData?.user?.id) throw Object.assign(new Error('Failed to verify reset code'), { status: 400 });
-
-      const { error: resetError } = await adminSupabase.auth.admin.updateUserById(verifyData.user.id, { password });
+      const { error: resetError } = await adminSupabase.auth.admin.updateUserById(linkData.user.id, { password });
       if (resetError) throw Object.assign(new Error(resetError.message), { status: resetError.status || 400 });
 
       // Dispatch Password Changed confirmation security notification
