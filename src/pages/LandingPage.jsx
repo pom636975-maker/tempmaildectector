@@ -952,9 +952,6 @@ export default function LandingPage() {
             <a href="#product" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
               IP Intelligence
             </a>
-            <Link to="/login" className="text-xs text-[#4B5954] hover:text-[#0F5E4B]">
-              Admin Panel
-            </Link>
           </div>
 
           <div className="flex flex-col gap-2">
