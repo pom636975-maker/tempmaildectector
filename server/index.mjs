@@ -821,10 +821,13 @@ async function upsertProfile(user, { failOnDatabaseError = false } = {}) {
     }
     if (fetchError && failOnDatabaseError) throw new Error('Unable to load account profile.');
     if (!fetchError && existing) {
+      if (existing.email_verified !== isVerified) {
+        await (await table('profiles')).update({ email_verified: isVerified }).eq('id', existing.id);
+      }
       const merged = {
         ...fullProfile,
         ...existing,
-        email_verified: typeof existing.email_verified === 'boolean' ? existing.email_verified : isVerified,
+        email_verified: isVerified,
       };
       return merged;
     }
@@ -1466,6 +1469,7 @@ export async function router(req, res) {
       const verifiedUser = authUserFrom(data);
       const accessToken = accessTokenFrom(data);
       if (!verifiedUser || !accessToken) throw Object.assign(new Error('Email verified. Please sign in to continue.'), { status: 202 });
+      await (await table('profiles')).update({ email_verified: true }).eq('id', verifiedUser.id);
       const profile = await upsertProfile({ ...verifiedUser, emailVerified: true });
       await ensureUserContext(profile);
       triggerWelcomeEmailIfNew(profile, req).catch((e) => console.warn('[verify-email] welcome email error:', e.message));
