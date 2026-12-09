@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { authApi } from '../services/api';
-import { getInsForgeAccessToken, hadInitialOAuthCallback, initialOAuthError, insforgeBrowserClient } from '../services/insforgeClient';
+import { getSupabaseAccessToken, hadInitialOAuthCallback, initialOAuthError, supabaseBrowserClient } from '../services/supabaseClient';
 import { canRestoreSessionAfterLogout, LOCAL_LOGOUT_MARKER, logoutAndClearLocalSession } from '../services/authLogout.mjs';
 
 const AuthContext = createContext(null);
@@ -40,10 +40,10 @@ export const AuthProvider = ({ children }) => {
         }
 
         if (!token || hadInitialOAuthCallback) {
-          const { data, error } = await insforgeBrowserClient.auth.getCurrentUser();
-          const oauthToken = getInsForgeAccessToken();
+          const { data, error } = await supabaseBrowserClient.auth.getSession();
+          const oauthToken = data?.session?.access_token || (await getSupabaseAccessToken());
           if (hadInitialOAuthCallback && error) throw new Error(error.message);
-          if (oauthToken && data?.user) {
+          if (oauthToken && data?.session?.user) {
             localStorage.setItem('stravo_access_token', oauthToken);
             localStorage.removeItem(LOCAL_LOGOUT_MARKER);
             token = oauthToken;
@@ -123,13 +123,16 @@ export const AuthProvider = ({ children }) => {
 
   const loginWithProvider = useCallback(async (provider) => {
     const redirectTo = `${window.location.origin}/login`;
-    const { data, error } = await insforgeBrowserClient.auth.signInWithOAuth(provider, {
+    const { data, error } = await supabaseBrowserClient.auth.signInWithOAuth({
+      provider,
+      options: {
       redirectTo,
-      additionalParams: { prompt: 'select_account' },
-      skipBrowserRedirect: true,
+        queryParams: { prompt: 'select_account' },
+        skipBrowserRedirect: true,
+      },
     });
     if (error) throw new Error(error.message);
-    if (!data?.url) throw new Error(`${provider} sign-in URL was not returned by InsForge.`);
+    if (!data?.url) throw new Error(`${provider} sign-in URL was not returned by Supabase.`);
     window.location.href = data.url;
   }, []);
 
@@ -138,13 +141,7 @@ export const AuthProvider = ({ children }) => {
     const result = await logoutAndClearLocalSession({
       revokeRemotely: () => authApi.logout(),
       clearSdkSession: async () => {
-        try {
-          await insforgeBrowserClient.auth.signOut();
-        } finally {
-          const sdkHttp = insforgeBrowserClient.getHttpClient();
-          sdkHttp.setAuthToken(null);
-          sdkHttp.setRefreshToken(null);
-        }
+        await supabaseBrowserClient.auth.signOut().catch(() => {});
       },
       clearAppSession: () => {
         let cleared = true;

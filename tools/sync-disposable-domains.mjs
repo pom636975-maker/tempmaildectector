@@ -1,8 +1,8 @@
 import crypto from 'node:crypto';
-import { createAdminClient } from '@insforge/sdk';
+import { createClient } from '@supabase/supabase-js';
 
-const INSFORGE_URL = process.env.INSFORGE_URL || 'https://jt43axbv.us-east.insforge.app';
-const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY || '';
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://pmdsfzvxshbqavmghelz.supabase.co';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
 
 const sources = [
   'https://disposable.github.io/disposable-email-domains/domains_mx.txt',
@@ -19,8 +19,8 @@ const hotfixDomains = [
   'internxt.com',
 ];
 
-if (!INSFORGE_API_KEY) {
-  console.error('INSFORGE_API_KEY is required.');
+if (!SUPABASE_SERVICE_ROLE_KEY) {
+  console.error('SUPABASE_SERVICE_ROLE_KEY is required.');
   process.exit(1);
 }
 
@@ -58,8 +58,10 @@ function chunk(rows, size) {
 const fetched = await Promise.all(sources.map(fetchDomains));
 const domains = [...new Set([...fetched.flat(), ...hotfixDomains.map(normalizeDomain)].filter(isValidDomain))].sort();
 
-const admin = createAdminClient({ baseUrl: INSFORGE_URL, apiKey: INSFORGE_API_KEY });
-const { data: existingRows, error: existingError } = await admin.database.from('disposable_domains').select('domain');
+const admin = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+const { data: existingRows, error: existingError } = await admin.from('disposable_domains').select('domain');
 if (existingError) throw new Error(existingError.message);
 
 const existing = new Set((existingRows || []).map((row) => normalizeDomain(row.domain)));
@@ -71,7 +73,7 @@ const rows = newDomains.map((domain) => ({
 
 let inserted = 0;
 for (const batch of chunk(rows, 500)) {
-  const { error } = await admin.database.from('disposable_domains').insert(batch);
+  const { error } = await admin.from('disposable_domains').insert(batch);
   if (error) throw new Error(error.message);
   inserted += batch.length;
 }

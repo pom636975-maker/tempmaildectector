@@ -4,7 +4,7 @@ import dns from 'node:dns/promises';
 import nodeDns from 'node:dns';
 try { nodeDns.setDefaultResultOrder('ipv4first'); } catch {}
 import { URL } from 'node:url';
-import { createAdminClient, createClient } from '@insforge/sdk';
+import { createClient } from '@supabase/supabase-js';
 import bcrypt from 'bcryptjs';
 import {
   sendEmail,
@@ -17,13 +17,10 @@ import {
 import { checkAuthSubjectRateLimit, consumeRateLimit, generateSixDigitAuthCode, getIdempotencyKey, isAuthCodeRoute, isProtectedAccountEligible, logAuthEmailWarning, reserveBillingUsage, resolveClientIp, revokeInsForgeSession, safeAuthErrorMessage } from './security-controls.mjs';
 
 const PORT = Number(process.env.PORT || 8787);
-let rawInsforgeUrl = process.env.INSFORGE_URL || process.env.VITE_INSFORGE_URL || 'https://jt43axbv.us-east.insforge.app';
-if (rawInsforgeUrl.includes('hp7mm277')) {
-  rawInsforgeUrl = 'https://jt43axbv.us-east.insforge.app';
-}
-const INSFORGE_URL = rawInsforgeUrl;
-const INSFORGE_API_KEY = process.env.INSFORGE_API_KEY || process.env.API_KEY || '';
-const INSFORGE_ANON_KEY = process.env.INSFORGE_ANON_KEY || process.env.ANON_KEY || process.env.VITE_INSFORGE_ANON_KEY || 'anon_df9ccffd8db4d364b6426b10475a868fddb06abb3682b5f26c7d39fc0f523145';
+const SUPABASE_URL = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || 'https://pmdsfzvxshbqavmghelz.supabase.co';
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || '';
+const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_Wsgk58yROCqkIrfoaNYGpA_Z8OmB8Jv';
+const INSFORGE_API_KEY = SUPABASE_SERVICE_ROLE_KEY;
 const LLM_CHAT_ENDPOINT = process.env.LLM_CHAT_ENDPOINT || 'https://version-bluff-fretted.ngrok-free.dev/v1/chat/completions';
 const LLM_API_KEY = process.env.LLM_API_KEY || '';
 const LLM_MODEL = process.env.LLM_MODEL || 'qwen';
@@ -41,7 +38,7 @@ const defaultAllowedOrigins = [
   'http://localhost:5500',
 ];
 const securityHeaders = {
-  'Content-Security-Policy': "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://vercel.live; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://stravotech.in https://www.stravotech.in https://jt43axbv.us-east.insforge.app https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://vitals.vercel-insights.com https://vercel.live wss://*.insforge.app; frame-src 'self' https://accounts.google.com; manifest-src 'self'; media-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests",
+  'Content-Security-Policy': "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'self'; script-src 'self' https://www.googletagmanager.com https://www.google-analytics.com https://vercel.live; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://stravotech.in https://www.stravotech.in https://pmdsfzvxshbqavmghelz.supabase.co https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://vitals.vercel-insights.com https://vercel.live wss://*.supabase.co; frame-src 'self' https://accounts.google.com; manifest-src 'self'; media-src 'self'; worker-src 'self' blob:; upgrade-insecure-requests",
   'X-Frame-Options': 'DENY',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'strict-origin-when-cross-origin',
@@ -52,12 +49,16 @@ const securityHeaders = {
   'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
 };
 
-if (!INSFORGE_API_KEY) {
-  console.warn('INSFORGE_API_KEY/API_KEY is not set. Backend DB requests will fail until it is provided.');
+if (!SUPABASE_SERVICE_ROLE_KEY) {
+  console.warn('SUPABASE_SERVICE_ROLE_KEY is not set. Backend DB requests will fail until it is provided.');
 }
 
-const admin = createAdminClient({ baseUrl: INSFORGE_URL, apiKey: INSFORGE_API_KEY || 'missing' });
-const publicClient = createClient({ baseUrl: INSFORGE_URL, anonKey: INSFORGE_ANON_KEY, isServerMode: true });
+const adminSupabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY || 'missing', {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
+const publicClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: { autoRefreshToken: false, persistSession: false },
+});
 
 const freeProviders = ['gmail.com', 'yahoo.com', 'outlook.com', 'hotmail.com', 'icloud.com'];
 const trustedConsumerProviders = new Set(freeProviders);
@@ -533,7 +534,7 @@ async function table(name) {
       insert: () => builder(), update: () => builder(), delete: () => builder(), gte: () => builder(), upsert: () => builder(),
     };
   }
-  return admin.database.from(name);
+  return adminSupabase.from(name);
 }
 
 async function all(name, orderColumn = 'created_at', ascending = false) {
@@ -719,25 +720,10 @@ function sendError(res, error) {
 async function requireUser(req) {
   const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!token) throw apiError('AUTH_REQUIRED', 'Authentication required', 401);
-  const client = createClient({ baseUrl: INSFORGE_URL, anonKey: INSFORGE_ANON_KEY, isServerMode: true });
-  client.setAccessToken(token);
-  const { data, error } = await client.auth.getCurrentUser();
-  let currentUser = authUserFrom(data);
+  const { data, error } = await adminSupabase.auth.getUser(token);
+  const currentUser = data?.user || null;
   if (!currentUser) {
-    try {
-      const res = await fetch(`${INSFORGE_URL}/api/auth/sessions/current`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      if (res.ok) {
-        const json = await res.json();
-        currentUser = authUserFrom(json);
-      }
-    } catch (e) {
-      console.warn('Fallback session fetch failed:', e);
-    }
-  }
-  if (!currentUser) {
-    console.warn('Unable to resolve authenticated user', { sdkError: error?.message || error?.error || '' });
+    console.warn('Unable to resolve authenticated user', { sdkError: error?.message || '' });
     throw apiError('AUTH_REQUIRED', 'Authentication required', 401);
   }
   const [profile, settings] = await Promise.all([
@@ -761,31 +747,46 @@ async function requireUser(req) {
 }
 
 async function upsertProfile(user, { failOnDatabaseError = false } = {}) {
-  const providers = Array.isArray(user.providers) ? user.providers : [];
+  const providers = Array.isArray(user.providers)
+    ? user.providers
+    : Array.isArray(user.app_metadata?.providers)
+    ? user.app_metadata.providers
+    : user.app_metadata?.provider
+    ? [user.app_metadata.provider]
+    : [];
   const providerVerified = providers.some((provider) => {
     const value = typeof provider === 'string' ? provider : provider?.provider || provider?.name || provider?.id || '';
     return ['google', 'github'].includes(String(value).toLowerCase());
   });
+  const isVerified = providerVerified || user.emailVerified === true || Boolean(user.email_confirmed_at || user.confirmed_at);
   const dbProfile = {
     id: user.id,
     email: user.email,
-    full_name: user.name || user.profile?.full_name || user.email?.split('@')[0],
-    avatar_url: user.profile?.avatar_url || '',
+    full_name: user.name || user.user_metadata?.full_name || user.profile?.full_name || user.email?.split('@')[0],
+    avatar_url: user.user_metadata?.avatar_url || user.profile?.avatar_url || '',
   };
   const fullProfile = {
     ...dbProfile,
-    email_verified: providerVerified || user.emailVerified === true,
+    email_verified: isVerified,
     account_status: 'active',
   };
   try {
     // Check existing profile first
-    const { data: existing, error: fetchError } = await (await table('profiles')).select('*').eq('id', user.id).maybeSingle();
+    let { data: existing, error: fetchError } = await (await table('profiles')).select('*').eq('id', user.id).maybeSingle();
+    if (!fetchError && !existing && user.email) {
+      const byEmail = await (await table('profiles')).select('*').eq('email', user.email).maybeSingle();
+      if (byEmail.data) {
+        existing = byEmail.data;
+        await (await table('profiles')).update({ id: user.id }).eq('email', user.email);
+        existing.id = user.id;
+      }
+    }
     if (fetchError && failOnDatabaseError) throw new Error('Unable to load account profile.');
     if (!fetchError && existing) {
       const merged = {
         ...fullProfile,
         ...existing,
-        email_verified: providerVerified || user.emailVerified === true,
+        email_verified: isVerified,
       };
       return merged;
     }
@@ -1205,9 +1206,9 @@ export async function router(req, res) {
         success: true,
         status: 'ok',
         service: 'STRAVOTECH API',
-        insforgeHost: new URL(INSFORGE_URL).hostname,
-        hasApiKey: Boolean(INSFORGE_API_KEY),
-        hasAnonKey: Boolean(INSFORGE_ANON_KEY),
+        supabaseHost: new URL(SUPABASE_URL).hostname,
+        hasServiceRoleKey: Boolean(SUPABASE_SERVICE_ROLE_KEY),
+        hasAnonKey: Boolean(SUPABASE_ANON_KEY),
         timestamp: now(),
       });
     }
@@ -1357,20 +1358,37 @@ export async function router(req, res) {
       }
 
       const [{ data, error }] = await Promise.all([
-        publicClient.auth.signUp({ email, password, name: fullName, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` }),
-        logPromise
+        publicClient.auth.signUp({
+          email: parsed.email,
+          password,
+          options: {
+            data: { full_name: fullName },
+            emailRedirectTo: `${req.headers.origin || 'http://localhost:5173'}/login`,
+          },
+        }),
+        logPromise,
       ]);
-      if (error) throw Object.assign(new Error(error.message), { status: error.statusCode || 400 });
+      if (error) throw Object.assign(new Error(error.message), { status: error.status || 400 });
       const signedUpUser = authUserFrom(data);
       if (signedUpUser) {
         const profile = await upsertProfile(signedUpUser);
         ensureUserContext(profile).catch((e) => console.warn('[signup] ensureUserContext background error:', e.message));
       }
 
+      if (data?.session?.access_token && signedUpUser) {
+        return send(res, 201, {
+          email: parsed.email,
+          needsVerification: false,
+          user: signedUpUser,
+          accessToken: data.session.access_token,
+          message: 'Account created! Redirecting...',
+        });
+      }
+
       return send(res, 201, {
         email: parsed.email,
         needsVerification: true,
-        message: 'Verification code sent. Enter the newest 6-digit code from your email within 15 minutes.',
+        message: 'Verification code sent. Enter the 6-digit code (or click the link) from your email.',
       });
     }
 
@@ -1382,8 +1400,8 @@ export async function router(req, res) {
       const email = String(body.email || '').trim().toLowerCase();
       const otp = String(body.otp || '').trim();
       if (!email || !otp) throw Object.assign(new Error('Email and verification code are required.'), { status: 400 });
-      const { data, error } = await publicClient.auth.verifyEmail({ email, otp });
-      if (error) throw Object.assign(new Error(error.message), { status: error.statusCode || 400 });
+      const { data, error } = await publicClient.auth.verifyOtp({ email, token: otp, type: 'signup' });
+      if (error) throw Object.assign(new Error(error.message), { status: error.status || 400 });
       const verifiedUser = authUserFrom(data);
       const accessToken = accessTokenFrom(data);
       if (!verifiedUser || !accessToken) throw Object.assign(new Error('Email verified. Please sign in to continue.'), { status: 202 });
@@ -1396,8 +1414,12 @@ export async function router(req, res) {
     if (req.method === 'POST' && url.pathname === '/api/auth/resend-verification') {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email) throw Object.assign(new Error('Email is required.'), { status: 400 });
-      const { error } = await publicClient.auth.resendVerificationEmail({ email, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` });
-      if (error) throw Object.assign(new Error(error.message), { status: error.statusCode || 400 });
+      const { error } = await publicClient.auth.resend({
+        type: 'signup',
+        email,
+        options: { emailRedirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` },
+      });
+      if (error) throw Object.assign(new Error(error.message), { status: error.status || 400 });
       return send(res, 200, { ok: true, message: 'Verification code sent again. Use the newest code; older codes are invalid.' });
     }
 
@@ -1447,7 +1469,7 @@ export async function router(req, res) {
         throw Object.assign(new Error(isInvalidCreds ? 'Invalid email or password.' : errMsg), { status: error.statusCode || (isInvalidCreds ? 401 : 400) });
       }
       const signedInUser = authUserFrom(data);
-      if (!signedInUser) throw Object.assign(new Error('Could not read signed-in user from InsForge.'), { status: 502 });
+      if (!signedInUser) throw Object.assign(new Error('Could not read signed-in user from Supabase.'), { status: 502 });
       const profile = await upsertProfile(signedInUser);
       
       // Check maintenance mode
@@ -1476,27 +1498,20 @@ export async function router(req, res) {
 
     if (url.pathname === '/api/auth/logout') {
       const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '').trim();
-      const remoteRevocation = await revokeInsForgeSession(INSFORGE_URL, token, fetch);
+      let remoteRevocation = 'not_attempted';
+      if (token) {
+        const { error: signOutError } = await adminSupabase.auth.admin.signOut(token).catch((e) => ({ error: e }));
+        remoteRevocation = signOutError ? 'failed' : 'confirmed';
+      }
       return send(res, 200, { ok: true, remoteRevocation });
     }
     if (url.pathname === '/api/auth/me') return send(res, 200, { user: await requireUser(req) });
     if (req.method === 'POST' && url.pathname === '/api/auth/reset-password') {
       const email = String(body.email || '').trim().toLowerCase();
       if (!email) throw Object.assign(new Error('Email is required.'), { status: 400 });
-
-      // Generate a secure 6-digit numeric reset code
-      const resetCode = generateSixDigitAuthCode();
-      await storeEmailOtp({ email, purpose: 'RESET_PASSWORD', code: resetCode, expiresInMinutes: 15 });
-
-      // Native SDK fallback
-      publicClient.auth.sendResetPasswordEmail({ email, redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login` }).catch(() => {});
-
-      // Dispatch branded reset email via Mailtrap (with Resend fallback)
-      const mailRes = await sendPasswordResetEmail({ email, code: resetCode });
-      if (!mailRes.ok && mailRes.status === 403) {
-        logAuthEmailWarning(console, 'reset-email-sandbox-restricted');
-      }
-
+      await publicClient.auth.resetPasswordForEmail(email, {
+        redirectTo: `${req.headers.origin || 'http://localhost:5173'}/login`,
+      }).catch(() => {});
       return send(res, 200, { ok: true, message: 'Password reset code sent to your email.' });
     }
 
@@ -1504,15 +1519,17 @@ export async function router(req, res) {
       const email = String(body.email || '').trim().toLowerCase();
       const otp = String(body.otp || '').trim();
       const password = body.password;
-      const tempClient = createClient({ baseUrl: INSFORGE_URL, anonKey: INSFORGE_ANON_KEY, auth: { persistSession: false } });
-      
-      const { data: exchangeData, error: exchangeError } = await tempClient.auth.exchangeResetPasswordToken({ email, code: otp });
-      if (exchangeError) throw Object.assign(new Error(exchangeError.message), { status: exchangeError.statusCode || 400 });
-      if (!exchangeData?.token) throw Object.assign(new Error('Failed to get reset token'), { status: 500 });
-      
-      const { error: resetError } = await tempClient.auth.resetPassword({ newPassword: password, otp: exchangeData.token });
-      if (resetError) throw Object.assign(new Error(resetError.message), { status: resetError.statusCode || 400 });
-      
+      const tempClient = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+        auth: { autoRefreshToken: false, persistSession: false },
+      });
+
+      const { data: verifyData, error: verifyError } = await tempClient.auth.verifyOtp({ email, token: otp, type: 'recovery' });
+      if (verifyError) throw Object.assign(new Error(verifyError.message), { status: verifyError.status || 400 });
+      if (!verifyData?.user?.id) throw Object.assign(new Error('Failed to verify reset code'), { status: 400 });
+
+      const { error: resetError } = await adminSupabase.auth.admin.updateUserById(verifyData.user.id, { password });
+      if (resetError) throw Object.assign(new Error(resetError.message), { status: resetError.status || 400 });
+
       // Dispatch Password Changed confirmation security notification
       sendPasswordChangedEmail({
         email,
@@ -1540,7 +1557,7 @@ export async function router(req, res) {
       const payload = validateSignupCheckPayload(body);
       const result = await scoreSignup(payload);
       const idempotencyKey = getIdempotencyKey(req.headers['idempotency-key'], requestId);
-      const reservation = await reserveBillingUsage(admin.database, billing.id, idempotencyKey);
+      const reservation = await reserveBillingUsage(adminSupabase, billing.id, idempotencyKey);
       if (!reservation.allowed) {
         throw apiError('BILLING_LIMIT_REACHED', 'Billing usage limit reached.', 402);
       }
@@ -2047,7 +2064,7 @@ export async function router(req, res) {
 
 if (!process.env.VERCEL) {
   http.createServer(router).listen(PORT, () => {
-    console.log(`STRAVOTECH API using InsForge at ${INSFORGE_URL}`);
+    console.log(`STRAVOTECH API using Supabase at ${SUPABASE_URL}`);
     console.log(`STRAVOTECH API listening on http://localhost:${PORT}`);
   });
 }
