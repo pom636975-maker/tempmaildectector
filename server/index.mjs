@@ -181,6 +181,8 @@ const disposableMxHints = [
   'moakt', 'dispostable', 'spamgourmet',
 ];
 const observedDisposableDomains = [
+  'opencedar.co',
+  'gebrabumps.com',
   'bncinema.com',
   'temp-mail.io',
   'tempmailo.com',
@@ -332,11 +334,12 @@ function hasDisposableDomainHint(domain) {
 
 function hasLowQualityLocalPart(email) {
   const [local = ''] = email.split('@');
-  if (local.length < 10) return false;
+  if (local.length < 9) return false;
   const digits = (local.match(/\d/g) || []).length;
   const letters = (local.match(/[a-z]/gi) || []).length;
-  const mixedRandom = /[a-z]{3,}\d{3,}|\d{3,}[a-z]{3,}/i.test(local);
-  return digits >= 4 && letters >= 4 && mixedRandom;
+  const mixedRandom = /[a-z]{3,}\d{3,}|\d{3,}[a-z]{3,}|[a-z]+\d+[a-z]+\d+/i.test(local);
+  const noVowelsRun = /[bcdfghjklmnpqrstvwxyz]{5,}/i.test(local);
+  return (digits >= 3 && letters >= 4 && mixedRandom) || (digits >= 3 && noVowelsRun);
 }
 
 function emailSeriesKey(email) {
@@ -641,8 +644,30 @@ async function scoreSignup(input, internal = false) {
     }
   };
 
+  const mxForwarderHosts = ['mx.cloudflare.net', 'improvmx.com', 'forwardemail.net'];
+  const usesForwardingMx = (domainIntel.mxHosts || []).some((host) => mxForwarderHosts.some((hint) => host.includes(hint)));
+  const randomLocalPart = !isTrustedConsumerEmail && hasLowQualityLocalPart(email);
+
+  let liveDisposable = false;
+  if (!isDisposableDomain && !isListedDomain(domain, fallbackDisposableDomains) && !isTrustedConsumerEmail && domain) {
+    try {
+      const resp = await fetch(`https://open.kickbox.com/v1/disposable/${encodeURIComponent(domain)}`, {
+        signal: AbortSignal.timeout(1200),
+      });
+      if (resp.ok) {
+        const json = await resp.json().catch(() => null);
+        if (json?.disposable === true) {
+          liveDisposable = true;
+          insertRows('disposable_domains', [{ id: id('disp'), domain, source: 'kickbox-live' }]).catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore upstream timeout
+    }
+  }
+
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) add(70, 'invalid_email');
-  if (isDisposableDomain || isListedDomain(domain, fallbackDisposableDomains)) add(75, 'temporary_email');
+  if (isDisposableDomain || liveDisposable || isListedDomain(domain, fallbackDisposableDomains)) add(75, 'temporary_email');
   if (hasDisposableDomainHint(domain)) add(internal ? 45 : 30, 'temporary_email_pattern');
   if (domainIntel.mxDisposableHint) add(internal ? 55 : 35, 'temporary_email_mx');
   if (domain && !domainIntel.hasMx && !isTrustedConsumerEmail) add(internal ? 70 : 50, 'missing_mx_record');
@@ -656,9 +681,10 @@ async function scoreSignup(input, internal = false) {
   if (!userAgent || /bot|curl|python|headless|scrapy/i.test(userAgent)) add(internal ? 15 : 10, 'suspicious_user_agent');
   if (/^(103\.|45\.|5\.188|198\.|192\.)/.test(ip)) add(20, 'vpn_detected');
   if (isTrustedConsumerEmail) add(-15, 'trusted_consumer_email');
-  if (!isTrustedConsumerEmail && domain && !isDisposableDomain && !isListedDomain(domain, fallbackDisposableDomains) && domainIntel.hasMx && !hasDisposableDomainHint(domain)) add(internal ? -10 : 0, 'business_domain');
+  if (!isTrustedConsumerEmail && domain && !isDisposableDomain && !liveDisposable && !isListedDomain(domain, fallbackDisposableDomains) && domainIntel.hasMx && !hasDisposableDomainHint(domain) && !randomLocalPart && !usesForwardingMx) add(internal ? -10 : 0, 'business_domain');
   if (!isTrustedConsumerEmail && (email || '').match(/test|admin|user123|demo/i)) add(10, 'low_quality_pattern');
-  if (!isTrustedConsumerEmail && hasLowQualityLocalPart(email)) add(10, 'random_email_pattern');
+  if (randomLocalPart) add(internal ? 25 : 15, 'random_email_pattern');
+  if (usesForwardingMx && randomLocalPart) add(internal ? 30 : 20, 'forwarding_mx_burner');
 
   const tenMinutesAgo = Date.now() - 10 * 60 * 1000;
   const threeMinutesAgo = Date.now() - 3 * 60 * 1000;
