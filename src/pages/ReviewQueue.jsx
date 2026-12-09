@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
-import { getReviewQueue, updateReviewStatus } from '../services/api';
+import { getReviewQueue, updateReviewStatus, getBillingUsage } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 export default function ReviewQueue() {
   const { user } = useAuth();
   const [queue, setQueue] = useState([]);
+  const [billing, setBilling] = useState(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [decisionFilter, setDecisionFilter] = useState('All Decisions');
@@ -40,6 +41,7 @@ export default function ReviewQueue() {
 
   useEffect(() => {
     fetchQueue();
+    getBillingUsage().then(setBilling).catch(() => {});
   }, []);
 
   const decide = async (id, decision, email) => {
@@ -169,7 +171,7 @@ export default function ReviewQueue() {
         <button
           type="button"
           onClick={() => {
-            showToast('Batch checks evaluated across 42,850 registrations.');
+            showToast(`Batch checks evaluated across ${(billing?.checks_used ?? queue.length).toLocaleString()} registrations.`);
           }}
           className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#0F5E4B] text-white shadow-[0_1px_2px_rgba(15,94,75,0.28)] hover:bg-[#004536] active:scale-[0.98] font-['Instrument_Sans',sans-serif] text-[14px] font-medium whitespace-nowrap transition-all"
         >
@@ -267,19 +269,19 @@ export default function ReviewQueue() {
             <span className="font-['Instrument_Sans',sans-serif] text-[14px] text-[#4B5954] font-medium">Total Checks</span>
             <span className="px-2 py-0.5 rounded-full bg-[#E7F6EE] text-[#1B7A4B] font-['Spline_Sans_Mono',monospace] text-[12px] font-medium tabular-nums">+12%</span>
           </div>
-          <p className="font-['Wix_Madefor_Display',sans-serif] text-[26px] font-semibold text-[#141D1A] tabular-nums">42,850</p>
+          <p className="font-['Wix_Madefor_Display',sans-serif] text-[26px] font-semibold text-[#141D1A] tabular-nums">{(billing?.checks_used ?? 0).toLocaleString()}</p>
           <div className="flex items-center justify-between text-[#4B5954] text-[13px] font-['Instrument_Sans',sans-serif]">
-            <span>vs last month</span>
-            <span className="font-['Spline_Sans_Mono',monospace] text-[12px] tabular-nums">50,000 limit</span>
+            <span>this period</span>
+            <span className="font-['Spline_Sans_Mono',monospace] text-[12px] tabular-nums">{(billing?.monthly_limit ?? 10).toLocaleString()} limit</span>
           </div>
         </article>
 
         <article className="bg-white border border-[#D5DFDA] rounded-xl p-5 flex flex-col justify-between gap-3 shadow-[0_1px_3px_rgba(20,29,26,0.02)]">
           <div className="flex items-center justify-between">
             <span className="font-['Instrument_Sans',sans-serif] text-[14px] text-[#4B5954] font-medium">Pending Reviews</span>
-            <span className="px-2 py-0.5 rounded-full bg-[#E7F6EE] text-[#1B7A4B] font-['Spline_Sans_Mono',monospace] text-[12px] font-medium tabular-nums">-8%</span>
+            <span className="px-2 py-0.5 rounded-full bg-[#E7F6EE] text-[#1B7A4B] font-['Spline_Sans_Mono',monospace] text-[12px] font-medium tabular-nums">Live</span>
           </div>
-          <p className="font-['Wix_Madefor_Display',sans-serif] text-[26px] font-semibold text-[#141D1A] tabular-nums">{pendingCount || 14}</p>
+          <p className="font-['Wix_Madefor_Display',sans-serif] text-[26px] font-semibold text-[#141D1A] tabular-nums">{pendingCount}</p>
           <div className="flex items-center justify-between text-[#4B5954] text-[13px] font-['Instrument_Sans',sans-serif]">
             <span>vs yesterday</span>
             <span className="font-['Spline_Sans_Mono',monospace] text-[12px] tabular-nums">&lt;50 target</span>

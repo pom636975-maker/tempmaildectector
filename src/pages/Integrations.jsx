@@ -130,8 +130,8 @@ export default function Integrations() {
     }));
   };
 
-  const monthlyRequests = billing?.checks_used || 42850;
-  const monthlyLimit = billing?.monthly_limit || 50000;
+  const monthlyRequests = billing?.checks_used ?? 0;
+  const monthlyLimit = billing?.monthly_limit ?? 10;
 
   return (
     <div className="flex flex-col gap-8 pb-12 max-w-[1280px] w-full mx-auto">

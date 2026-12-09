@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { getRiskEvents } from '../services/api';
+import { getRiskEvents, getBillingUsage } from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import { Download, Search, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { Link } from 'react-router-dom';
 export default function RiskEvents() {
   const { user } = useAuth();
   const [events, setEvents] = useState([]);
+  const [billing, setBilling] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
@@ -14,10 +15,13 @@ export default function RiskEvents() {
   const [sortOrder, setSortOrder] = useState('newest');
 
   useEffect(() => {
-    getRiskEvents()
-      .then((e) => setEvents(Array.isArray(e) ? e : []))
-      .catch((err) => console.error('Failed to load risk events:', err))
-      .finally(() => setLoading(false));
+    Promise.all([
+      getRiskEvents().catch((err) => { console.error('Failed to load risk events:', err); return []; }),
+      getBillingUsage().catch(() => null),
+    ]).then(([e, b]) => {
+      setEvents(Array.isArray(e) ? e : []);
+      setBilling(b);
+    }).finally(() => setLoading(false));
   }, []);
 
   const rawList = events.map((e, idx) => ({
@@ -29,6 +33,14 @@ export default function RiskEvents() {
     detail: e.reasons?.[0] || 'Real-time edge check evaluated',
     timestamp: (e.timestamp || e.created_at) ? new Date(e.timestamp || e.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—',
   }));
+
+  const allowRate = rawList.length > 0
+    ? ((rawList.filter((i) => i.decision === 'ALLOW').length / rawList.length) * 100).toFixed(1)
+    : '0.0';
+  const blockRate = rawList.length > 0
+    ? ((rawList.filter((i) => i.decision === 'BLOCK').length / rawList.length) * 100).toFixed(1)
+    : '0.0';
+  const monthlyLimit = billing?.monthly_limit ?? 10;
 
   const filtered = rawList.filter((item) => {
     if (activeFilter === 'BLOCKED' && item.decision !== 'BLOCK') return false;
@@ -177,8 +189,8 @@ export default function RiskEvents() {
             {rawList.length.toLocaleString()}
           </p>
           <div className="flex items-center justify-between text-xs text-[#4B5954]">
-            <span>vs last period</span>
-            <span className="font-['Spline_Sans_Mono',monospace]">50,000 monthly limit</span>
+            <span>this period</span>
+            <span className="font-['Spline_Sans_Mono',monospace]">{monthlyLimit.toLocaleString()} monthly limit</span>
           </div>
         </article>
 
@@ -186,14 +198,14 @@ export default function RiskEvents() {
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#4B5954]">Allow Rate</span>
             <span className="px-2 py-0.5 rounded-full bg-[#E7F6EE] text-[#1B7A4B] font-['Spline_Sans_Mono',monospace] text-xs font-medium">
-              +1.1%
+              Live
             </span>
           </div>
           <p className="font-['Wix_Madefor_Display',sans-serif] text-2xl font-bold text-[#141D1A] tabular-nums">
-            88.4%
+            {allowRate}%
           </p>
           <div className="flex items-center justify-between text-xs text-[#4B5954]">
-            <span>vs last period</span>
+            <span>from live events</span>
             <span className="font-['Spline_Sans_Mono',monospace]">Target &gt; 85%</span>
           </div>
         </article>
@@ -202,31 +214,31 @@ export default function RiskEvents() {
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-[#4B5954]">Block Rate</span>
             <span className="px-2 py-0.5 rounded-full bg-[#E6F4F0] text-[#004536] font-['Spline_Sans_Mono',monospace] text-xs font-medium">
-              -0.4%
+              Live
             </span>
           </div>
           <p className="font-['Wix_Madefor_Display',sans-serif] text-2xl font-bold text-[#141D1A] tabular-nums">
-            7.2%
+            {blockRate}%
           </p>
           <div className="flex items-center justify-between text-xs text-[#4B5954]">
-            <span>vs last period</span>
+            <span>from live events</span>
             <span className="font-['Spline_Sans_Mono',monospace]">Target &lt; 10%</span>
           </div>
         </article>
 
         <article className="bg-white border border-[#D5DFDA] rounded-lg p-4 flex flex-col justify-between gap-2 h-full">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-[#4B5954]">Avg Latency</span>
+            <span className="text-xs font-semibold text-[#4B5954]">Checks Used</span>
             <span className="px-2 py-0.5 rounded-full bg-[#E7F6EE] text-[#1B7A4B] font-['Spline_Sans_Mono',monospace] text-xs font-medium">
-              -2ms
+              Quota
             </span>
           </div>
           <p className="font-['Wix_Madefor_Display',sans-serif] text-2xl font-bold text-[#141D1A] tabular-nums">
-            45ms
+            {(billing?.checks_used ?? 0).toLocaleString()}
           </p>
           <div className="flex items-center justify-between text-xs text-[#4B5954]">
-            <span>vs last period</span>
-            <span className="font-['Spline_Sans_Mono',monospace]">SLA &lt; 80ms</span>
+            <span>of {monthlyLimit.toLocaleString()}</span>
+            <span className="font-['Spline_Sans_Mono',monospace]">{billing?.current_plan || 'Free'}</span>
           </div>
         </article>
       </section>

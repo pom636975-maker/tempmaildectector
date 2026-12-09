@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { Link } from 'react-router-dom';
+import { getBillingUsage } from '../services/api';
 
 export default function Settings() {
   const { user } = useAuth();
+  const [billing, setBilling] = useState(null);
+  useEffect(() => {
+    getBillingUsage().then(setBilling).catch(() => {});
+  }, []);
   const [profile, setProfile] = useState({
     name: user?.full_name || user?.name || user?.fullName || user?.email?.split('@')[0] || '',
     email: user?.email || '',
@@ -88,7 +93,7 @@ export default function Settings() {
               </span>
             </div>
             <Link to="/dashboard/billing" className="flex items-center gap-1 text-[#0F5E4B] hover:underline font-['Instrument_Sans',sans-serif] text-[14px] font-medium">
-              <span>Enterprise Tier (50,000 checks/mo)</span>
+              <span>{billing?.current_plan || billing?.plan_name || 'Free'} ({(billing?.monthly_limit ?? 10).toLocaleString()} checks/mo)</span>
               <span className="material-symbols-outlined text-[18px]">chevron_right</span>
             </Link>
           </li>

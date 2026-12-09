@@ -10,8 +10,8 @@ export default function AdminUsers() {
   
   // Selected user for Deep Control Modal
   const [selectedUser, setSelectedUser] = useState(null);
-  const [customQuota, setCustomQuota] = useState(10000);
-  const [selectedPlan, setSelectedPlan] = useState('Growth');
+  const [customQuota, setCustomQuota] = useState(10);
+  const [selectedPlan, setSelectedPlan] = useState('Free');
   const [saving, setSaving] = useState(false);
   const [toastMessage, setToastMessage] = useState('');
 
@@ -228,18 +228,33 @@ export default function AdminUsers() {
                       </button>
                     </td>
                     <td className="py-3.5 px-5">
-                      <span className="text-xs font-semibold text-gray-700 bg-gray-100 px-2 py-0.5 rounded border border-gray-200">
-                        {user.plan_name || 'Starter'}
-                      </span>
+                      <div className="flex flex-col gap-0.5">
+                        <span className="text-xs font-semibold text-gray-700 bg-gray-100 px-2 py-0.5 rounded border border-gray-200 w-fit">
+                          {user.plan_name || 'Free'}
+                        </span>
+                        <span className="text-[11px] font-mono text-gray-400">
+                          {Number(user.checks_used || 0).toLocaleString()} / {Number(user.monthly_limit ?? 10).toLocaleString()}
+                        </span>
+                      </div>
                     </td>
                     <td className="py-3.5 px-5 text-right">
                       <div className="flex items-center justify-end gap-2">
+                        <button
+                          onClick={() => handleUpdateStatus(user, (user.account_status || 'active') === 'suspended' ? 'active' : 'suspended')}
+                          className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border transition-all cursor-pointer ${
+                            user.account_status === 'suspended'
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
+                              : 'bg-red-50 text-red-700 border-red-200 hover:bg-red-100'
+                          }`}
+                        >
+                          {user.account_status === 'suspended' ? 'Activate' : 'Suspend'}
+                        </button>
                         {/* Manage / Deep Control Button */}
                         <button
                           onClick={() => {
                             setSelectedUser(user);
-                            setCustomQuota(user.monthly_limit || 10000);
-                            setSelectedPlan(user.plan_name || 'Growth');
+                            setCustomQuota(user.monthly_limit ?? 10);
+                            setSelectedPlan(user.plan_name || 'Free');
                           }}
                           className="px-3 py-1.5 bg-gray-900 text-white rounded-lg text-xs font-bold hover:bg-gray-800 transition-all flex items-center gap-1 cursor-pointer"
                         >
@@ -316,11 +331,18 @@ export default function AdminUsers() {
                 <label className="block text-[10px] font-bold uppercase tracking-wider text-gray-400 mb-1">Assign Subscription Tier</label>
                 <select
                   value={selectedPlan}
-                  onChange={(e) => setSelectedPlan(e.target.value)}
+                  onChange={(e) => {
+                    const nextPlan = e.target.value;
+                    setSelectedPlan(nextPlan);
+                    const planQuotas = { Free: 10, Starter: 10000, Growth: 50000, Pro: 200000 };
+                    if (planQuotas[nextPlan] !== undefined) setCustomQuota(planQuotas[nextPlan]);
+                  }}
                   className="w-full px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-sm font-semibold focus:outline-none"
                 >
-                  <option value="Starter">Starter Plan (Free)</option>
-                  <option value="Growth">Growth Plan (₹1,200/mo)</option>
+                  <option value="Free">Free Plan (10 checks/mo)</option>
+                  <option value="Starter">Starter Plan (10,000 checks/mo)</option>
+                  <option value="Growth">Growth Plan (50,000 checks/mo)</option>
+                  <option value="Pro">Pro Plan (200,000 checks/mo)</option>
                   <option value="Enterprise">Enterprise Custom Tier</option>
                 </select>
               </div>

@@ -872,7 +872,7 @@ async function ensureUserContext(user) {
       id: id('ws'),
       name: `${user.full_name || user.email}'s Workspace`,
       owner_id: user.id,
-      plan_name: 'Starter',
+      plan_name: 'Free',
       billing_status: 'active',
     }]);
     await insertRows('workspace_members', [{
@@ -884,9 +884,9 @@ async function ensureUserContext(user) {
     await insertRows('billing_usage', [{
       id: id('bill'),
       workspace_id: workspace.id,
-      plan_name: 'Starter',
+      plan_name: 'Free',
       checks_used: 0,
-      monthly_limit: 10000,
+      monthly_limit: 10,
       billing_period_start: firstDayOfMonth(),
       billing_period_end: lastDayOfMonth(),
     }]);
@@ -1143,7 +1143,12 @@ async function billingResponse(workspace) {
     usage_percentage: percentage,
     billing_period: { start: usage?.billing_period_start, end: usage?.billing_period_end },
     next_reset_date: usage?.billing_period_end,
-    upgrade_options: [{ name: 'Starter', monthly_limit: 10000 }, { name: 'Growth', monthly_limit: 50000 }, { name: 'Pro', monthly_limit: 200000 }],
+    upgrade_options: [
+      { name: 'Free', monthly_limit: 10 },
+      { name: 'Starter', monthly_limit: 10000 },
+      { name: 'Growth', monthly_limit: 50000 },
+      { name: 'Pro', monthly_limit: 200000 },
+    ],
   };
 }
 
@@ -1522,7 +1527,10 @@ export async function router(req, res) {
       const signedInUser = authUserFrom(data);
       if (!signedInUser) throw Object.assign(new Error('Could not read signed-in user from Supabase.'), { status: 502 });
       const profile = await upsertProfile(signedInUser);
-      
+      if ((profile.account_status || 'active') !== 'active') {
+        throw apiError('ACCOUNT_SUSPENDED', 'Your account has been suspended. Please contact support.', 403);
+      }
+
       // Check maintenance mode
       const settings = await getGlobalSettings();
       if (settings?.maintenance_mode && !profile.is_admin) {
@@ -1711,8 +1719,9 @@ export async function router(req, res) {
             const bill = ws ? billingMap.get(ws.id) : null;
             return {
               ...p,
-              plan_name: ws?.plan_name || bill?.plan_name || 'Starter',
-              monthly_limit: bill?.monthly_limit || 10000,
+              plan_name: ws?.plan_name || bill?.plan_name || 'Free',
+              checks_used: bill?.checks_used ?? 0,
+              monthly_limit: bill?.monthly_limit ?? 10,
             };
           });
 
@@ -1727,6 +1736,9 @@ export async function router(req, res) {
         const userId = url.pathname.split('/').pop();
         try {
           const updates = body || {};
+          if (userId === adminUser.id && updates.account_status && updates.account_status !== 'active') {
+            return send(res, 400, { message: 'You cannot suspend your own admin account.' });
+          }
 
           // 1. Separate profile updates from workspace/billing updates
           const profileFields = ['account_status', 'email_verified', 'full_name', 'avatar_url', 'is_admin'];
@@ -1742,6 +1754,9 @@ export async function router(req, res) {
             const { data, error } = await (await table('profiles')).update(profileUpdates).eq('id', userId).select();
             if (error) throw new Error(`Profile update failed: ${error.message}`);
             updatedProfile = data?.[0] || {};
+            if ('email_verified' in profileUpdates) {
+              await adminSupabase.auth.admin.updateUserById(userId, { email_confirm: Boolean(profileUpdates.email_verified) }).catch(() => {});
+            }
           } else {
             const { data } = await (await table('profiles')).select('*').eq('id', userId).single();
             updatedProfile = data || {};
@@ -1761,7 +1776,7 @@ export async function router(req, res) {
                 id: id('ws'),
                 name: `${updatedProfile.full_name || 'User'}'s Workspace`,
                 owner_id: userId,
-                plan_name: updates.plan_name || 'Starter',
+                plan_name: updates.plan_name || 'Free',
                 billing_status: 'active',
               };
               const { data: createdWs, error: createWsError } = await (await table('workspaces')).insert([newWs]).select();
@@ -1783,15 +1798,15 @@ export async function router(req, res) {
 
               const billingUpdates = {};
               if ('plan_name' in updates) billingUpdates.plan_name = updates.plan_name;
-              if ('monthly_limit' in updates) billingUpdates.monthly_limit = updates.monthly_limit;
+              if ('monthly_limit' in updates) billingUpdates.monthly_limit = Math.max(0, Number(updates.monthly_limit ?? 10));
 
               if (!bill) {
                 const newBill = {
                   id: id('bill'),
                   workspace_id: ws.id,
-                  plan_name: updates.plan_name || 'Starter',
+                  plan_name: updates.plan_name || 'Free',
                   checks_used: 0,
-                  monthly_limit: updates.monthly_limit || 10000,
+                  monthly_limit: Math.max(0, Number(updates.monthly_limit ?? 10)),
                   billing_period_start: firstDayOfMonth(),
                   billing_period_end: lastDayOfMonth(),
                 };
@@ -1804,6 +1819,8 @@ export async function router(req, res) {
             }
           }
 
+          userContextCache.delete(userId);
+
           // 3. Return enriched updated user
           const { data: finalProfile } = await (await table('profiles')).select('*').eq('id', userId).single();
           const { data: finalWs } = await (await table('workspaces')).select('*').eq('owner_id', userId).single();
@@ -1811,8 +1828,9 @@ export async function router(req, res) {
 
           const enrichedUser = {
             ...(finalProfile || updatedProfile),
-            plan_name: finalWs?.plan_name || finalBill?.plan_name || 'Starter',
-            monthly_limit: finalBill?.monthly_limit || 10000,
+            plan_name: finalWs?.plan_name || finalBill?.plan_name || 'Free',
+            checks_used: finalBill?.checks_used ?? 0,
+            monthly_limit: finalBill?.monthly_limit ?? 10,
           };
 
           console.log('[admin/users/patch] Success persisted user ID:', userId);
@@ -1826,19 +1844,44 @@ export async function router(req, res) {
       if (url.pathname.startsWith('/api/admin/users/') && req.method === 'DELETE') {
         const userId = url.pathname.split('/').pop();
         try {
-          // Delete workspace-related resources first to satisfy constraints
+          if (userId === adminUser.id) {
+            return send(res, 400, { message: 'You cannot delete your own admin account.' });
+          }
+
+          // Delete workspace-related resources first to satisfy foreign key constraints
           const { data: ws } = await (await table('workspaces')).select('id').eq('owner_id', userId);
           if (ws && ws.length > 0) {
             for (const w of ws) {
+              const { data: projRows } = await (await table('projects')).select('id').eq('workspace_id', w.id);
+              for (const p of (projRows || [])) {
+                for (const childTable of ['risk_events', 'rules', 'integrations', 'api_keys', 'blocklist_entries', 'whitelist_entries', 'alerts', 'reports']) {
+                  try {
+                    await (await table(childTable)).delete().eq('project_id', p.id);
+                  } catch {
+                    // Ignore missing optional tables
+                  }
+                }
+              }
               await (await table('billing_usage')).delete().eq('workspace_id', w.id);
+              await (await table('workspace_members')).delete().eq('workspace_id', w.id);
               await (await table('projects')).delete().eq('workspace_id', w.id);
             }
             const { error: deleteWsErr } = await (await table('workspaces')).delete().eq('owner_id', userId);
             if (deleteWsErr) throw new Error(`Workspace deletion failed: ${deleteWsErr.message}`);
           }
 
+          try {
+            await (await table('workspace_members')).delete().eq('user_id', userId);
+          } catch {
+            // Ignore if already removed
+          }
           const { error: deleteProfileErr } = await (await table('profiles')).delete().eq('id', userId);
           if (deleteProfileErr) throw new Error(`Profile deletion failed: ${deleteProfileErr.message}`);
+
+          await adminSupabase.auth.admin.deleteUser(userId).catch((e) => {
+            console.warn('[admin/users/delete] Auth user delete warning:', e.message);
+          });
+          userContextCache.delete(userId);
 
           console.log('[admin/users/delete] Success deleted user ID:', userId);
           return send(res, 200, { ok: true, deletedId: userId });
@@ -2016,7 +2059,7 @@ export async function router(req, res) {
     }
     if (url.pathname.startsWith('/api/alerts/') && req.method === 'PATCH') return send(res, 200, await patchProjectRow('alerts', url.pathname.split('/').pop(), project.id, body));
     if (url.pathname === '/api/billing') return send(res, 200, await billingResponse(workspace));
-    if (url.pathname === '/api/billing/plans') return send(res, 200, [{ name: 'Starter', monthly_limit: 10000 }, { name: 'Growth', monthly_limit: 50000 }, { name: 'Pro', monthly_limit: 200000 }]);
+    if (url.pathname === '/api/billing/plans') return send(res, 200, [{ name: 'Free', monthly_limit: 10 }, { name: 'Starter', monthly_limit: 10000 }, { name: 'Growth', monthly_limit: 50000 }, { name: 'Pro', monthly_limit: 200000 }]);
     if (url.pathname === '/api/reports' || url.pathname === '/api/reports/monthly') return send(res, 200, await reportResponse(project));
     if (url.pathname === '/api/projects' && req.method === 'GET') {
       const { data, error } = await (await table('projects')).select('*').eq('workspace_id', workspace.id).order('created_at', { ascending: false });
