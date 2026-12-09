@@ -63,10 +63,14 @@ export const AuthProvider = ({ children }) => {
         localStorage.setItem('stravo_user', JSON.stringify(currentUser));
         if (completedOAuth) sessionStorage.setItem('stravo_oauth_complete', '1');
       } catch (err) {
-        // Only clear stored tokens if the server explicitly tells us the token is invalid/expired (401)
-        if (err.status === 401) {
+        // Clear stored tokens if server rejects session (401) or account is suspended/unverified (403)
+        const isAccountBlocked = err.status === 403 && ['ACCOUNT_SUSPENDED', 'EMAIL_NOT_VERIFIED'].includes(err.code);
+        if (err.status === 401 || isAccountBlocked) {
           localStorage.removeItem('stravo_access_token');
           localStorage.removeItem('stravo_user');
+          if (isAccountBlocked && err.message) {
+            sessionStorage.setItem('stravo_auth_notice', err.message);
+          }
           setUser(null);
         } else {
           // On network error or maintenance mode (503), keep cached user if available
@@ -82,10 +86,28 @@ export const AuthProvider = ({ children }) => {
     }
 
     syncSession();
+
+    const handleFocusRefresh = () => {
+      if (document.visibilityState && document.visibilityState !== 'visible') return;
+      if (localStorage.getItem('stravo_access_token')) {
+        syncSession();
+      }
+    };
+    window.addEventListener('focus', handleFocusRefresh);
+    document.addEventListener('visibilitychange', handleFocusRefresh);
+    return () => {
+      window.removeEventListener('focus', handleFocusRefresh);
+      document.removeEventListener('visibilitychange', handleFocusRefresh);
+    };
   }, []);
 
   useEffect(() => {
-    const handleAuthExpired = () => setUser(null);
+    const handleAuthExpired = (event) => {
+      if (event?.detail?.message) {
+        setAuthError(event.detail.message);
+      }
+      setUser(null);
+    };
     window.addEventListener('stravo:auth-expired', handleAuthExpired);
     return () => window.removeEventListener('stravo:auth-expired', handleAuthExpired);
   }, []);
@@ -126,7 +148,7 @@ export const AuthProvider = ({ children }) => {
     const { data, error } = await supabaseBrowserClient.auth.signInWithOAuth({
       provider,
       options: {
-      redirectTo,
+        redirectTo,
         queryParams: { prompt: 'select_account' },
         skipBrowserRedirect: true,
       },

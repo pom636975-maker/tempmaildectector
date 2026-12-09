@@ -24,13 +24,25 @@ async function request(path, options = {}, attempt = 0) {
 
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (res.status === 401 && path !== '/api/auth/login') {
+    const serverCode = body.error?.code || body.code || '';
+    const serverMessage = body.error?.message || body.message || (typeof body.error === 'string' ? body.error : '') || 'Request failed';
+    const shouldInvalidateSession =
+      path !== '/api/auth/login' &&
+      (res.status === 401 ||
+        (res.status === 403 && ['ACCOUNT_SUSPENDED', 'EMAIL_NOT_VERIFIED'].includes(serverCode)));
+
+    if (shouldInvalidateSession) {
       localStorage.removeItem('stravo_access_token');
       localStorage.removeItem('stravo_user');
-      window.dispatchEvent(new CustomEvent('stravo:auth-expired'));
+      if (serverMessage) {
+        sessionStorage.setItem('stravo_auth_notice', serverMessage);
+      }
+      window.dispatchEvent(new CustomEvent('stravo:auth-expired', {
+        detail: { code: serverCode, message: serverMessage, status: res.status },
+      }));
     }
-    const serverMessage = body.error?.message || body.message || (typeof body.error === 'string' ? body.error : '') || 'Request failed';
     const error = new Error(serverMessage);
+    error.code = serverCode;
     error.requestId = body.requestId;
     error.status = res.status;
     throw error;

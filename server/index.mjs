@@ -769,7 +769,9 @@ async function requireUser(req) {
   if (!isProtectedAccountEligible(profile)) {
     throw apiError(
       profile.account_status !== 'active' ? 'ACCOUNT_SUSPENDED' : 'EMAIL_NOT_VERIFIED',
-      profile.account_status !== 'active' ? 'This account is not active.' : 'Email verification is required.',
+      profile.account_status !== 'active'
+        ? 'Your account has been suspended. Please contact support.'
+        : 'Email verification is required. Please verify your email or contact support.',
       403,
     );
   }
@@ -822,7 +824,7 @@ async function upsertProfile(user, { failOnDatabaseError = false } = {}) {
       const merged = {
         ...fullProfile,
         ...existing,
-        email_verified: isVerified,
+        email_verified: typeof existing.email_verified === 'boolean' ? existing.email_verified : isVerified,
       };
       return merged;
     }

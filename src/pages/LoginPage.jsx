@@ -5,13 +5,23 @@ import { authApi } from '../services/api';
 import { Shield, ArrowRight } from 'lucide-react';
 
 export default function LoginPage() {
-  const { user, login, isAuthenticated, isDashboardEnabled } = useAuth();
+  const { user, login, authError, isAuthenticated, isDashboardEnabled } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const storedNotice = sessionStorage.getItem('stravo_auth_notice');
+    if (storedNotice) {
+      setError(storedNotice);
+      sessionStorage.removeItem('stravo_auth_notice');
+    } else if (authError && !isAuthenticated) {
+      setError(authError);
+    }
+  }, [authError, isAuthenticated]);
 
   // Forgot Password state
   const [isForgotPassword, setIsForgotPassword] = useState(false);
