@@ -312,10 +312,10 @@ export default function LandingPage() {
   const faqs = [
     {
       q: 'How does Stravotech detect disposable emails before account creation?',
-      a: 'We evaluate every incoming signup against a real-time Bloom filter of 480,000+ burner domains, catch-all forwarders, and DNS records. The check finishes in sub-14ms without adding latency to your registration flow.',
+      a: 'We evaluate every incoming signup against a real-time Bloom filter of 480,000+ burner domains, catch-all forwarders, and DNS records. The check finishes in under 14 ms without adding latency to your registration flow.',
     },
     {
-      q: 'Can it strip Gmail and Outlook +alias trial loopers?',
+      q: 'Can it detect repeated signups that use email alias variations (like Gmail + tags)?',
       a: 'Yes. Stravotech automatically canonicalizes addresses by stripping provider tags (e.g. user+1@gmail.com becomes user@gmail.com) and normalizing Unicode periods so abusive users cannot repeatedly claim trial credits.',
     },
     {
@@ -497,6 +497,8 @@ export default function LandingPage() {
                         <button
                           key={scenario.id}
                           type="button"
+                          role="tab"
+                          aria-selected={isActive}
                           onClick={() => {
                             setActiveScenarioKey(scenario.id);
                             setCustomEmail('');
