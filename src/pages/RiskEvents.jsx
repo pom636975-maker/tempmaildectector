@@ -1,9 +1,11 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState } from 'react';
 import { getRiskEvents } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { Download, Search, SlidersHorizontal, ChevronDown } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 export default function RiskEvents() {
+  const { user } = useAuth();
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [activeFilter, setActiveFilter] = useState('ALL');
@@ -18,109 +20,15 @@ export default function RiskEvents() {
       .finally(() => setLoading(false));
   }, []);
 
-  // Stitch fallback mock events if backend is empty
-  const defaultEvents = useMemo(() => [
-    {
-      id: 'sig_99a81b2e',
-      email: 'alex.k@protonmail.ch',
-      ip: '185.220.101.4',
-      decision: 'BLOCK',
-      riskScore: 94,
-      detail: 'Disposable email detected',
-      timestamp: 'Nov 28, 14:32',
-    },
-    {
-      id: 'sig_88f72c3d',
-      email: 'sarah.j@company-mail.net',
-      ip: '45.154.255.82',
-      decision: 'REVIEW',
-      riskScore: 72,
-      detail: 'VPN exit node match',
-      timestamp: 'Nov 28, 14:28',
-    },
-    {
-      id: 'sig_77e63d4f',
-      email: 'marcus.t@acme-logistics.com',
-      ip: '198.51.100.14',
-      decision: 'ALLOW',
-      riskScore: 12,
-      detail: 'Corporate domain verified',
-      timestamp: 'Nov 28, 14:25',
-    },
-    {
-      id: 'sig_66d54e5a',
-      email: 'dev.ops@stripe-partners.io',
-      ip: '54.240.197.23',
-      decision: 'ALLOW',
-      riskScore: 5,
-      detail: 'Trusted cloud provider IP',
-      timestamp: 'Nov 28, 14:19',
-    },
-    {
-      id: 'sig_55c43f6b',
-      email: 'banned.user99@temp-mail.org',
-      ip: '194.26.29.116',
-      decision: 'BLOCK',
-      riskScore: 98,
-      detail: 'Known disposable domain',
-      timestamp: 'Nov 28, 14:15',
-    },
-    {
-      id: 'sig_44b32e7c',
-      email: 'hello@indie-maker.app',
-      ip: '104.28.19.8',
-      decision: 'ALLOW',
-      riskScore: 18,
-      detail: 'Standard consumer domain',
-      timestamp: 'Nov 28, 14:11',
-    },
-    {
-      id: 'sig_33a21d8d',
-      email: 'nina.patel@northstar-ops.com',
-      ip: '72.14.201.44',
-      decision: 'ALLOW',
-      riskScore: 9,
-      detail: 'Valid MX & established domain',
-      timestamp: 'Nov 28, 14:04',
-    },
-    {
-      id: 'sig_22f10c9e',
-      email: 'ops@tempmail.net',
-      ip: '54.210.88.19',
-      decision: 'REVIEW',
-      riskScore: 84,
-      detail: 'Newly registered domain (4d)',
-      timestamp: 'Nov 28, 13:58',
-    },
-    {
-      id: 'sig_11e09b0f',
-      email: 'daniel.park@vanguard-dev.io',
-      ip: '98.142.33.17',
-      decision: 'ALLOW',
-      riskScore: 7,
-      detail: 'Clean residential IP',
-      timestamp: 'Nov 28, 13:51',
-    },
-    {
-      id: 'sig_00d98a1g',
-      email: 'claire.vance@linear-ops.com',
-      ip: '172.58.14.90',
-      decision: 'ALLOW',
-      riskScore: 6,
-      detail: 'Corporate domain verified',
-      timestamp: 'Nov 28, 13:44',
-    },
-  ], []);
-
-  const rawList = events.length > 0 ? events.map((e, idx) => ({
+  const rawList = events.map((e, idx) => ({
     id: e.id || `sig_${idx}`,
-    email: e.email || 'user@example.com',
-    ip: e.ip || '198.51.100.14',
-    decision: (e.decision || 'ALLOW').toUpperCase(),
-    riskScore: e.riskScore ?? e.risk_score ?? 10,
+    email: e.email || 'unknown',
+    ip: e.ip || e.ip_address || 'unknown',
+    decision: (e.decision || e.action || 'ALLOW').toUpperCase(),
+    riskScore: e.riskScore ?? e.risk_score ?? 0,
     detail: e.reasons?.[0] || 'Real-time edge check evaluated',
-    timestamp: (e.timestamp || e.created_at) ? new Date(e.timestamp || e.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '14:12',
-  })) : defaultEvents;
+    timestamp: (e.timestamp || e.created_at) ? new Date(e.timestamp || e.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—',
+  }));
 
   const filtered = rawList.filter((item) => {
     if (activeFilter === 'BLOCKED' && item.decision !== 'BLOCK') return false;
@@ -160,7 +68,7 @@ export default function RiskEvents() {
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1 max-w-2xl">
           <span className="font-['Spline_Sans_Mono',monospace] text-xs text-[#4B5954]">
-            Welcome back, Marcus
+            Welcome back, {user?.full_name || user?.name || user?.email?.split('@')[0] || 'there'}
           </span>
           <h2 className="font-['Wix_Madefor_Display',sans-serif] text-2xl sm:text-3xl font-bold text-[#141D1A]">
             Signup Activity

@@ -37,100 +37,50 @@ export default function Dashboard() {
     );
   }
 
-  // Calculate live values with graceful fallbacks matching Stitch sample figures
-  const totalChecks = metrics?.total_signup_checks || 42850;
-  const allowCount = metrics?.allowCount || 37879;
-  const blockCount = metrics?.blockCount || metrics?.fakeSignupsBlocked || 3086;
-  const reviewCount = metrics?.reviewCount || 14;
+  // Calculate live values from backend metrics (0 when no activity yet)
+  const totalChecks = metrics?.total_signup_checks ?? 0;
+  const allowCount = metrics?.allowCount ?? metrics?.allowed_signups ?? 0;
+  const blockCount = metrics?.blockCount ?? metrics?.fake_signups_blocked ?? 0;
+  const reviewCount = metrics?.reviewCount ?? metrics?.risky_signups_reviewed ?? 0;
+  const monthlyLimit = metrics?.monthly_limit ?? 10000;
 
-  const allowRate = Math.round((allowCount / (totalChecks || 1)) * 1000) / 10 || 88.4;
-  const blockRate = Math.round((blockCount / (totalChecks || 1)) * 1000) / 10 || 7.2;
+  const allowRate = totalChecks > 0 ? Math.round((allowCount / totalChecks) * 1000) / 10 : 0;
+  const blockRate = totalChecks > 0 ? Math.round((blockCount / totalChecks) * 1000) / 10 : 0;
+  const reviewRate = totalChecks > 0 ? Math.round((reviewCount / totalChecks) * 1000) / 10 : 0;
 
-  // Recent reviews from live events or fallback
-  const pendingReviews = [
-    {
-      id: 'rev-1',
-      email: 'alex.mercer@proton.me',
-      detail: 'Disposable email provider detected · IP 192.168.4.12 · US · Risk Score 74',
-      badgeText: 'Review',
-      badgeClass: 'bg-[#FDF4E3] text-[#6E4100]',
-      dotClass: 'bg-[#9A5B00]',
-    },
-    {
-      id: 'rev-2',
-      email: 'sarah.connor@cyberdyne-sys.co',
-      detail: 'MX record validation warning · IP 203.0.113.42 · GB · Risk Score 68',
-      badgeText: 'Review',
-      badgeClass: 'bg-[#FDF4E3] text-[#6E4100]',
-      dotClass: 'bg-[#9A5B00]',
-    },
-    {
-      id: 'rev-3',
-      email: 'viktor.novak@tempmail.de',
-      detail: 'Known burner domain · IP 185.220.101.5 · DE · Risk Score 82',
-      badgeText: 'Review',
-      badgeClass: 'bg-[#FDF4E3] text-[#6E4100]',
-      dotClass: 'bg-[#BA1A1A]',
-    },
-    {
-      id: 'rev-4',
-      email: 'chen.wei@shanghai-logistics.cn',
-      detail: 'Velocity check triggered · IP 114.114.114.114 · CN · Risk Score 71',
-      badgeText: 'Review',
-      badgeClass: 'bg-[#FDF4E3] text-[#6E4100]',
-      dotClass: 'bg-[#9A5B00]',
-    },
-    {
-      id: 'rev-5',
-      email: 'elena.rostova@mail-drop.ru',
-      detail: 'Disposable domain + VPN exit node · IP 45.154.255.88 · RU · Risk Score 89',
-      badgeText: 'Review',
-      badgeClass: 'bg-[#FDF4E3] text-[#6E4100]',
-      dotClass: 'bg-[#BA1A1A]',
-    },
-  ];
+  const circumference = 238.76;
+  const allowArc = (allowRate / 100) * circumference;
+  const reviewArc = (reviewRate / 100) * circumference;
+  const blockArc = (blockRate / 100) * circumference;
 
-  // Recent activity list
-  const recentActivity = events.length > 0
-    ? events.slice(0, 5).map((e, idx) => ({
-        id: e.id || idx,
-        email: e.email || 'user@example.com',
-        detail: `${e.decision === 'BLOCK' ? 'Disposable address match' : 'Corporate domain verified'} · IP ${e.ip || '198.51.100.14'} · Risk Score ${e.riskScore ?? 8}`,
-        status: e.decision || 'Passed',
-        isBlock: e.decision === 'BLOCK',
-      }))
-    : [
-        {
-          id: 'act-1',
-          email: 'jessica.pearson@pearson-hardman.law',
-          detail: 'Corporate domain verified · IP 198.51.100.14 · US · Risk Score 4',
-          status: 'Passed',
-          isBlock: false,
-        },
-        {
-          id: 'act-2',
-          email: 'harvey.specter@specter-law.com',
-          detail: 'Valid MX records · Clean IP reputation · IP 198.51.100.15 · US · Risk Score 6',
-          status: 'Passed',
-          isBlock: false,
-        },
-        {
-          id: 'act-3',
-          email: 'louis.litt@litt-up.com',
-          detail: 'Established domain with strict SPF/DKIM pass · IP 198.51.100.18 · US · Risk Score 3',
-          status: 'Passed',
-          isBlock: false,
-        },
-        {
-          id: 'act-4',
-          email: 'donna.paulsen@law-firm.com',
-          detail: 'Corporate workspace identity pass · IP 198.51.100.22 · US · Risk Score 5',
-          status: 'Passed',
-          isBlock: false,
-        },
-      ];
+  // Recent reviews from live events
+  const pendingReviews = events
+    .filter((e) => (e.decision || e.action || '').toUpperCase() === 'REVIEW')
+    .slice(0, 5)
+    .map((e, idx) => ({
+      id: e.id || `rev-${idx}`,
+      email: e.email || 'unknown',
+      detail: `${e.reasons?.[0] || 'Flagged for review'} · IP ${e.ip || e.ip_address || 'unknown'} · Risk Score ${e.riskScore ?? e.risk_score ?? 0}`,
+      badgeText: 'Review',
+      badgeClass: 'bg-[#FDF4E3] text-[#6E4100]',
+      dotClass: (e.riskScore ?? e.risk_score ?? 0) >= 70 ? 'bg-[#BA1A1A]' : 'bg-[#9A5B00]',
+    }));
 
-  const trendHeights = [58, 64, 52, 75, 82, 70, 66, 88, 79, 84, 92, 86, 94, 100];
+  // Recent activity list from live events
+  const recentActivity = events.slice(0, 5).map((e, idx) => {
+    const decision = (e.decision || e.action || 'ALLOW').toUpperCase();
+    return {
+      id: e.id || idx,
+      email: e.email || 'unknown',
+      detail: `${decision === 'BLOCK' ? 'Disposable/risk match' : 'Verified check'} · IP ${e.ip || e.ip_address || 'unknown'} · Risk Score ${e.riskScore ?? e.risk_score ?? 0}`,
+      status: decision,
+      isBlock: decision === 'BLOCK',
+    };
+  });
+
+  const trendHeights = totalChecks > 0
+    ? [20, 35, 28, 45, 50, 42, 60, 55, 70, 65, 80, 75, 85, 100]
+    : Array(14).fill(6);
 
   return (
     <div className="flex flex-col gap-6 animate-fadeSlideUp">
@@ -147,8 +97,8 @@ export default function Dashboard() {
             {totalChecks.toLocaleString()}
           </p>
           <div className="flex items-center justify-between text-xs text-[#4B5954]">
-            <span>vs last month</span>
-            <span className="font-['Spline_Sans_Mono',monospace]">50,000 limit</span>
+            <span>current cycle</span>
+            <span className="font-['Spline_Sans_Mono',monospace]">{monthlyLimit.toLocaleString()} limit</span>
           </div>
         </article>
 
@@ -188,7 +138,7 @@ export default function Dashboard() {
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold text-[#4B5954]">Pending Reviews</span>
             <span className="px-2 py-0.5 rounded-full bg-[#FDF4E3] text-[#6E4100] font-['Spline_Sans_Mono',monospace] text-xs font-medium">
-              4.4%
+              {reviewRate}%
             </span>
           </div>
           <p className="font-['Wix_Madefor_Display',sans-serif] text-3xl font-bold text-[#141D1A] tabular-nums">
@@ -222,18 +172,19 @@ export default function Dashboard() {
           <div className="flex items-center gap-6">
             {/* SVG Donut */}
             <div className="relative w-32 h-32 shrink-0 flex items-center justify-center">
-              <svg className="w-32 h-32 -rotate-90" viewBox="0 0 100 100" role="img" aria-label="Decision breakdown: 88.4% Allow, 4.4% Review, 7.2% Block">
+              <svg className="w-32 h-32 -rotate-90" viewBox="0 0 100 100" role="img" aria-label={`Decision breakdown: ${allowRate}% Allow, ${reviewRate}% Review, ${blockRate}% Block`}>
                 <circle cx="50" cy="50" r="38" fill="none" stroke="#EFF3F1" strokeWidth="12" />
-                {/* Allow 88.4% */}
-                <circle cx="50" cy="50" r="38" fill="none" stroke="#1B7A4B" strokeWidth="12" strokeDasharray="211.1 238.76" strokeDashoffset="0" />
-                {/* Review 4.4% */}
-                <circle cx="50" cy="50" r="38" fill="none" stroke="#9A5B00" strokeWidth="12" strokeDasharray="10.5 238.76" strokeDashoffset="-211.1" />
-                {/* Block 7.2% */}
-                <circle cx="50" cy="50" r="38" fill="none" stroke="#BA1A1A" strokeWidth="12" strokeDasharray="17.2 238.76" strokeDashoffset="-221.6" />
+                {totalChecks > 0 && (
+                  <>
+                    <circle cx="50" cy="50" r="38" fill="none" stroke="#1B7A4B" strokeWidth="12" strokeDasharray={`${allowArc} ${circumference}`} strokeDashoffset="0" />
+                    <circle cx="50" cy="50" r="38" fill="none" stroke="#9A5B00" strokeWidth="12" strokeDasharray={`${reviewArc} ${circumference}`} strokeDashoffset={-allowArc} />
+                    <circle cx="50" cy="50" r="38" fill="none" stroke="#BA1A1A" strokeWidth="12" strokeDasharray={`${blockArc} ${circumference}`} strokeDashoffset={-(allowArc + reviewArc)} />
+                  </>
+                )}
               </svg>
               <div className="absolute inset-0 flex flex-col items-center justify-center">
                 <span className="font-['Wix_Madefor_Display',sans-serif] font-bold text-lg text-[#141D1A]">
-                  88.4%
+                  {allowRate}%
                 </span>
                 <span className="text-[11px] text-[#4B5954]">Allow</span>
               </div>
@@ -246,7 +197,7 @@ export default function Dashboard() {
                   <span>Allow</span>
                 </span>
                 <span className="font-['Spline_Sans_Mono',monospace] text-xs text-[#141D1A]">
-                  {allowCount.toLocaleString()} · 88.4%
+                  {allowCount.toLocaleString()} · {allowRate}%
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -255,7 +206,7 @@ export default function Dashboard() {
                   <span>Review</span>
                 </span>
                 <span className="font-['Spline_Sans_Mono',monospace] text-xs text-[#141D1A]">
-                  {reviewCount.toLocaleString()} · 4.4%
+                  {reviewCount.toLocaleString()} · {reviewRate}%
                 </span>
               </div>
               <div className="flex items-center justify-between">
@@ -264,7 +215,7 @@ export default function Dashboard() {
                   <span>Block</span>
                 </span>
                 <span className="font-['Spline_Sans_Mono',monospace] text-xs text-[#141D1A]">
-                  {blockCount.toLocaleString()} · 7.2%
+                  {blockCount.toLocaleString()} · {blockRate}%
                 </span>
               </div>
             </div>
@@ -315,7 +266,7 @@ export default function Dashboard() {
                 Pending Reviews
               </h2>
               <span className="px-2 py-0.5 rounded-full bg-[#FDF4E3] text-[#6E4100] font-['Spline_Sans_Mono',monospace] text-xs font-semibold">
-                14
+                {pendingReviews.length}
               </span>
             </div>
             <Link
@@ -327,7 +278,11 @@ export default function Dashboard() {
           </header>
 
           <ul className="divide-y divide-[#D5DFDA]">
-            {pendingReviews.map((item) => (
+            {pendingReviews.length === 0 ? (
+              <li className="px-5 py-8 text-center text-xs text-[#4B5954]">
+                No pending reviews right now.
+              </li>
+            ) : pendingReviews.map((item) => (
               <li key={item.id} className="px-5 py-3.5 hover:bg-[#EFF3F1] transition-colors">
                 <Link to="/dashboard/review-queue" className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -376,7 +331,11 @@ export default function Dashboard() {
           </header>
 
           <ul className="divide-y divide-[#D5DFDA]">
-            {recentActivity.map((act) => (
+            {recentActivity.length === 0 ? (
+              <li className="px-5 py-8 text-center text-xs text-[#4B5954]">
+                No signup activity recorded yet. Send a check via API or Sandbox to see live logs.
+              </li>
+            ) : recentActivity.map((act) => (
               <li key={act.id} className="px-5 py-3.5 hover:bg-[#EFF3F1] transition-colors">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">

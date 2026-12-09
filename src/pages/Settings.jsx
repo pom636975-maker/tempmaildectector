@@ -5,10 +5,10 @@ import { Link } from 'react-router-dom';
 export default function Settings() {
   const { user } = useAuth();
   const [profile, setProfile] = useState({
-    name: user?.name || user?.fullName || 'Marcus Chen',
-    email: user?.email || 'marcus@stravotech.com',
-    company: 'Acme Corp',
-    lead: user?.name || 'Marcus Chen'
+    name: user?.full_name || user?.name || user?.fullName || user?.email?.split('@')[0] || '',
+    email: user?.email || '',
+    company: user?.company || '',
+    lead: user?.full_name || user?.name || user?.email?.split('@')[0] || ''
   });
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(true);
   const [saved, setSaved] = useState(false);

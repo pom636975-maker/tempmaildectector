@@ -27,23 +27,7 @@ export default function ReviewQueue() {
     getReviewQueue()
       .then(data => {
         const list = Array.isArray(data) ? data : [];
-        if (list.length > 0) {
-          setQueue(list);
-        } else {
-          // Provide realistic starter items if empty
-          setQueue([
-            { id: 'usr_9918204a', email: 'alex.vance@protonmail.com', status: 'pending', riskScore: 84, ip: '185.220.101.5', ipRep: 'Tor Exit Node', emailCheck: 'Disposable Domain', timestamp: 'Nov 28, 14:12', reasons: ['tor_exit_node', 'disposable_domain'] },
-            { id: 'usr_8829103b', email: 'sarah.jenkins@gmail.com', status: 'approved', riskScore: 12, ip: '72.14.201.2', ipRep: 'Clean Residential', emailCheck: 'Valid MX', timestamp: 'Nov 28, 14:08', reasons: ['clean_profile'] },
-            { id: 'usr_7738204c', email: 'k.malov@tempmail.de', status: 'blocked', riskScore: 97, ip: '194.26.29.112', ipRep: 'Known Datacenter', emailCheck: 'Disposable Domain', timestamp: 'Nov 28, 13:55', reasons: ['burner_domain', 'datacenter_ip'] },
-            { id: 'usr_6647392d', email: 'marcus.dev@stripe-verify.net', status: 'pending', riskScore: 79, ip: '45.154.255.8', ipRep: 'VPN Provider', emailCheck: 'Spoofed Domain', timestamp: 'Nov 28, 13:40', reasons: ['spoofed_domain', 'vpn_proxy'] },
-            { id: 'usr_5556481e', email: 'elena.rostova@yandex.ru', status: 'blocked', riskScore: 92, ip: '91.215.85.14', ipRep: 'Bulletproof ISP', emailCheck: 'Invalid MX', timestamp: 'Nov 28, 13:22', reasons: ['bulletproof_isp', 'invalid_mx'] },
-            { id: 'usr_4465570f', email: 'david.kim@corp-internal.io', status: 'approved', riskScore: 4, ip: '64.233.160.1', ipRep: 'Clean Corporate', emailCheck: 'Valid MX', timestamp: 'Nov 28, 13:15', reasons: ['valid_corporate_domain'] },
-            { id: 'usr_3374669g', email: 'victor.h@mail-drop.ru', status: 'pending', riskScore: 81, ip: '185.191.171.3', ipRep: 'VPN Exit Node', emailCheck: 'Disposable Domain', timestamp: 'Nov 28, 13:02', reasons: ['disposable_domain'] },
-            { id: 'usr_2283758h', email: 'hannah.b@cyberdyne-sys.co', status: 'pending', riskScore: 68, ip: '104.28.19.2', ipRep: 'Shared Proxy', emailCheck: 'MX Warning', timestamp: 'Nov 28, 12:49', reasons: ['shared_proxy'] },
-            { id: 'usr_9982410a_reg', email: 'ops@tempmail.net', status: 'pending', riskScore: 84, ip: '54.210.88.19', ipRep: 'Datacenter IP', emailCheck: 'Missing MX', timestamp: 'Nov 28, 12:30', reasons: ['datacenter_ip', 'burner_domain'] },
-            { id: 'usr_1192847i', email: 'chen.wei@shanghai-logistics.cn', status: 'pending', riskScore: 71, ip: '202.108.22.5', ipRep: 'High Velocity', emailCheck: 'Valid MX', timestamp: 'Nov 28, 12:14', reasons: ['velocity_spike'] }
-          ]);
-        }
+        setQueue(list);
       })
       .catch(err => {
         console.error('Failed to load review queue:', err);
@@ -173,7 +157,7 @@ export default function ReviewQueue() {
       <section className="flex flex-wrap items-start justify-between gap-4">
         <div className="flex flex-col gap-1 max-w-2xl">
           <span className="font-['Instrument_Sans',sans-serif] text-[12px] font-medium text-[#4B5954]">
-            Welcome back, {user?.name || 'Marcus'}
+            Welcome back, {user?.full_name || user?.name || user?.email?.split('@')[0] || 'there'}
           </span>
           <h2 className="font-['Wix_Madefor_Display',sans-serif] text-[30px] leading-[36px] font-semibold text-[#141D1A]">
             Review Queue

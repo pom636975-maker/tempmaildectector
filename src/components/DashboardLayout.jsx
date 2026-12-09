@@ -22,7 +22,7 @@ import {
 const NAV_ITEMS = [
   { to: '/dashboard', label: 'Dashboard', end: true, icon: LayoutDashboard },
   { to: '/dashboard/risk-events', label: 'Signup activity', icon: ClipboardCheck },
-  { to: '/dashboard/review-queue', label: 'Review queue', badge: '14', icon: CheckSquare },
+  { to: '/dashboard/review-queue', label: 'Review queue', icon: CheckSquare },
   { to: '/dashboard/integrations', label: 'API and integrations', icon: KeyRound },
   { to: '/dashboard/rules', label: 'Rules & Filters', icon: Filter },
   { to: '/dashboard/risk-simulator', label: 'Investigation Sandbox', icon: Sliders },
@@ -53,8 +53,8 @@ export default function DashboardLayout() {
     navigate('/login');
   };
 
-  const userInitials = user?.fullName
-    ? user.fullName
+  const userInitials = (user?.full_name || user?.fullName || user?.name)
+    ? (user.full_name || user.fullName || user.name)
         .split(' ')
         .map((n) => n[0])
         .join('')
@@ -62,10 +62,10 @@ export default function DashboardLayout() {
         .toUpperCase()
     : user?.email
     ? user.email.slice(0, 2).toUpperCase()
-    : 'MC';
+    : 'US';
 
-  const userDisplayName = user?.fullName || (user?.email ? user.email.split('@')[0] : 'Marcus Chen');
-  const userOrgName = user?.organization || 'Acme Corp';
+  const userDisplayName = user?.full_name || user?.fullName || user?.name || (user?.email ? user.email.split('@')[0] : 'User');
+  const userOrgName = user?.company || user?.organization || 'Stravotech Workspace';
 
   return (
     <div className="min-h-screen flex bg-[#F7FAF7] text-[#141D1A] font-['Instrument_Sans',sans-serif] antialiased">
@@ -236,26 +236,16 @@ export default function DashboardLayout() {
             {/* Notification Popover */}
             {notifOpen && (
               <div className="absolute right-0 top-11 w-72 bg-white border border-[#D5DFDA] rounded-lg shadow-lg p-3 flex flex-col gap-2 z-30">
-                <span className="font-semibold text-xs text-[#4B5954]">Recent Security Alerts</span>
+                <span className="font-semibold text-xs text-[#4B5954]">Security Alerts</span>
+                <p className="text-xs text-[#4B5954] py-2">No unread security alerts right now.</p>
                 <Link
                   to="/dashboard/risk-events"
                   onClick={() => setNotifOpen(false)}
-                  className="p-2 rounded-md hover:bg-[#EFF3F1] flex flex-col gap-0.5 text-left"
-                >
-                  <span className="font-semibold text-xs text-[#141D1A]">
-                    usr_9982410a_reg flagged
-                  </span>
-                  <span className="text-[11px] text-[#4B5954]">Score 84 · Disposable domain</span>
-                </Link>
-                <Link
-                  to="/dashboard/review-queue"
-                  onClick={() => setNotifOpen(false)}
                   className="p-2 rounded-md hover:bg-[#EFF3F1] flex flex-col gap-0.5 text-left border-t border-[#D5DFDA]"
                 >
-                  <span className="font-semibold text-xs text-[#6E4100]">
-                    14 accounts awaiting human review
+                  <span className="font-semibold text-xs text-[#0F5E4B]">
+                    View Signup Activity →
                   </span>
-                  <span className="text-[11px] text-[#4B5954]">Open Review Queue →</span>
                 </Link>
               </div>
             )}
